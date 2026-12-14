@@ -33,15 +33,15 @@ function NotYet({ title, about, shows, needs }: { title: string; about: string; 
 export function Runners() {
   return (
     <NotYet
-      title="Runners"
-      about="Where runs execute, and the sandboxes they run in."
+      title="Sandboxes"
+      about="The containers runs work in, on this machine's Docker, and the runners they are made from."
       shows={
         <>
-          It will list each runner, the live sandboxes with their task, and left-over sandboxes to remove. Until then, a
+          It will show how many sandboxes are working, kept for a waiting task or left over, each container with its task, runner, CPU and memory (with Logs, Stop and Remove), and every runner with its image, setup commands, network and the workers that use it. Until then, a
           task's own sandbox shows in its side panel, and <code>docker ps --filter name=ofr-</code> lists them.
         </>
       }
-      needs={["GET /v1/runners", "GET /v1/sandboxes", "DELETE /v1/sandboxes/{id}"]}
+      needs={["GET /v1/sandboxes", "DELETE /v1/sandboxes/{id}", "GET /v1/factories/{f}/config (runners)"]}
     />
   );
 }
@@ -50,10 +50,10 @@ export function Secrets() {
   return (
     <NotYet
       title="Secrets"
-      about="Whether each secret a factory names has a value in ofrd's environment. Values never leave ofrd."
+      about="Factories declare secret names; ofrd supplies the values from its store. The control centre never shows or sends a value."
       shows={
         <>
-          It will show each declared secret as set or missing, per factory, and which integration or worker needs it.
+          It will show the store (ofrd's environment variables today), and each declared name per factory, who uses it and whether it resolves.
           See <Link to="/integrations">Integrations</Link> for the addresses to paste.
         </>
       }
@@ -66,9 +66,9 @@ export function Evaluation() {
   return (
     <NotYet
       title="Evaluation"
-      about="How well each factory's workers do over time: success rate, cost and turns per task."
-      shows={<>It will chart finished tasks by worker and stage, and compare runs of the same automation.</>}
-      needs={["GET /v1/factories/{f}/stats"]}
+      about="Scorers judge finished runs; benchmarks run the same tasks on different settings. Both are runs, so their cost shows like any other. Arrives with phase 5."
+      shows={<>It will show each scorer's pass rate over 7 or 30 days, recent scores with their reasons and cost, and benchmarks comparing configurations.</>}
+      needs={["Scorer and benchmark runs (phase 5)", "GET /v1/scores", "GET /v1/benchmarks"]}
     />
   );
 }
