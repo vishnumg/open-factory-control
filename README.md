@@ -1,6 +1,6 @@
 # ofr control centre
 
-A browser app for [ofr](https://github.com/vishnumg/open-factory-runtime), the Open Factory Spec runtime. It shows what is waiting on you, lets you answer gates and decisions, watch tasks live, start and cancel tasks, and check automations and webhook deliveries.
+A browser app for [ofr](https://github.com/vishnumg/open-factory-runtime), the Open Factory Spec runtime. It shows what is waiting on you, lets you answer gates and decisions, watch tasks live, start and cancel tasks, and create, edit and remove factories, automations and integrations.
 
 It is static files that talk only to ofrd's `/v1` API, from the browser. There is no server of its own, no accounts and no data store: ofrd holds everything.
 
@@ -10,8 +10,14 @@ It is static files that talk only to ofrd's `/v1` API, from the browser. There i
 | Tasks | Every task, newest first, by state (Active, Blocked, Failed, Complete, All) and factory |
 | Task | State, blueprint stage, cost, the runs as a tree, each run's live transcript, its questions; cancel |
 | New task | A manual trigger, like `ofr run`: factory, the foreman or a worker or a stage, prompt, launch repositories |
-| Factories | The factories ofrd hosts; add or reload one from a path on ofrd's machine |
-| Factory | Workers, automations with their next fire and webhook URLs (fire one by hand), recent deliveries |
+| Factories | The factories ofrd hosts; create one from the starter, add or reload one from a path on ofrd's machine |
+| Factory | Blueprint, workers with their effective settings and where each was set, spend, remove the factory |
+| Files | Every file of a factory, editable; ofrd checks the factory as changed before it writes, and refuses a file that changed on disk since you opened it |
+| Automations | Every automation with its trigger, next fire and address; add, edit, pause or delete one with a form; fire one by hand; recent deliveries |
+| Integrations | Slack, GitHub and custom webhooks per factory: the address to paste, whether ofrd has the secrets, last delivery; connect Slack, add or edit a webhook |
+| Secrets | Each factory's declared secrets, set or missing in ofrd, and what uses each (never the values) |
+
+Every edit is a change set sent to ofrd (`POST /v1/factories/{f}/changes`): the factory's files stay the source of truth, and YAML is edited so comments and key order survive.
 
 ## Quick start
 

@@ -8,6 +8,8 @@ import { Link, useSearchParams } from "react-router";
 import { useAnswerer, useClient } from "../connection";
 import type { AutomationView, TaskView, TriggerSummary } from "../api/types";
 import { Ago, Empty, ErrorText, TaskLink, targetText } from "../components/bits";
+import { useChange } from "../factoryData";
+import { automationPath, setAutomationEnabled } from "../edit";
 
 export function triggerText(t: TriggerSummary): string {
   const what = [t.provider, t.event].filter(Boolean).join(" ");
@@ -51,16 +53,32 @@ function Row({ entry, tasks, showFactory }: { entry: Entry; tasks: TaskView[]; s
     mutationFn: () => client.fire(factory, a.name, { by }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["tasks"] }),
   });
+  const toggle = useChange(factory);
+  const path = automationPath(a.name);
+  const flip = () =>
+    toggle.mutate({
+      build: async (c) => {
+        const f = await c.factoryFile(factory, path);
+        return { writes: [{ path, content: setAutomationEnabled(f.content, !a.enabled), base: f.sha256 }] };
+      },
+    });
   const next = a.triggers.map((t) => t.nextFire).find(Boolean);
   const url = a.triggers.map((t) => t.url).find(Boolean);
   const week = lastWeek(tasks, factory, a.name);
   return (
     <tr>
       <td>
-        <strong>{a.displayName ?? a.name}</strong> {!a.enabled && <span className="badge">disabled</span>}
+        <Link to={`/automations/${encodeURIComponent(factory)}/${encodeURIComponent(a.name)}`}>
+          <strong>{a.displayName ?? a.name}</strong>
+        </Link>
         <div className="muted" style={{ fontSize: 12 }}>
           <code>{a.name}</code>
         </div>
+        <label className="switch" style={{ fontSize: 12, marginTop: 4 }}>
+          <input type="checkbox" checked={a.enabled} disabled={toggle.isPending} onChange={flip} />
+          {a.enabled ? "Enabled" : "Disabled"}
+        </label>
+        <ErrorText error={toggle.error} />
       </td>
       {showFactory && <td>{factory}</td>}
       <td>
@@ -78,7 +96,9 @@ function Row({ entry, tasks, showFactory }: { entry: Entry; tasks: TaskView[]; s
       </td>
       <td>{targetText(a.target)}</td>
       <td>
-        {next ? (
+        {!a.enabled ? (
+          <span className="muted">Paused</span>
+        ) : next ? (
           <>Next {new Date(next).toLocaleString()}</>
         ) : week.last ? (
           <>
@@ -98,6 +118,7 @@ function Row({ entry, tasks, showFactory }: { entry: Entry; tasks: TaskView[]; s
         )}
       </td>
       <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+        <Link to={`/automations/${encodeURIComponent(factory)}/${encodeURIComponent(a.name)}`}>Edit</Link>{" "}
         <button type="button" className="secondary" onClick={() => fire.mutate()} disabled={fire.isPending}>
           Fire now
         </button>
@@ -215,6 +236,10 @@ export function Automations() {
           <h1>Automations</h1>
           <p>Everything that starts work on its own, across factories: schedules, webhooks, GitHub and Slack events.</p>
         </div>
+        <div className="row">
+        <Link to={`/automations/new${only ? `?factory=${encodeURIComponent(only)}` : ""}`} className="new-link">
+          New automation
+        </Link>
         <select
           aria-label="Factory"
           value={only}
@@ -227,10 +252,11 @@ export function Automations() {
             </option>
           ))}
         </select>
+        </div>
       </div>
       <ErrorText error={factories.error ?? automations.find((q) => q.error)?.error} />
       {loaded && entries.length === 0 && (
-        <Empty>No automations. Add one as automations/&lt;name&gt;/automation.md in a factory, then reload it.</Empty>
+        <Empty>No automations yet. New automation adds one.</Empty>
       )}
       {entries.length > 0 && (
         <>
@@ -262,15 +288,10 @@ export function Automations() {
         </>
       )}
 
-      <section className="card">
-        <h2 style={{ margin: "0 0 6px", fontSize: 15 }}>Adding or changing one</h2>
-        <p className="hint" style={{ margin: 0 }}>
-          Automations are files in the factory: <code>automations/&lt;name&gt;/automation.md</code>, with the trigger in
-          the front matter and the prompt as the body. Edit them, then Reload the factory on{" "}
-          <Link to="/factories">Factories</Link>. ofrd refuses unknown providers, events or filter keys, with the file and
-          line.
-        </p>
-      </section>
+      <p className="hint">
+        Each automation is a file in its factory, <code>automations/&lt;name&gt;/automation.md</code>: the trigger in the
+        front matter, the prompt as the body. The form writes it; ofrd checks the factory before saving.
+      </p>
 
       <h2 className="k">Deliveries · the last 50 per factory</h2>
       <ErrorText error={deliveries.find((q) => q.error)?.error} />

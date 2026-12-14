@@ -14,7 +14,10 @@ import { Automations } from "./pages/Automations";
 import { Integrations } from "./pages/Integrations";
 import { ActivityPage } from "./pages/Activity";
 import { Settings } from "./pages/Settings";
-import { Evaluation, Runners, Secrets } from "./pages/NotYet";
+import { Evaluation, Runners } from "./pages/NotYet";
+import { FactoryFiles } from "./pages/FactoryFiles";
+import { AutomationEdit } from "./pages/AutomationEdit";
+import { Secrets } from "./pages/Secrets";
 
 function Item({ to, children, count, end }: { to: string; children: ReactNode; count?: number; end?: boolean }) {
   return (
@@ -121,7 +124,10 @@ export function App() {
           <Route path="/new" element={<NewTask />} />
           <Route path="/factories" element={<Factories />} />
           <Route path="/factories/:name" element={<Factory />} />
+          <Route path="/factories/:name/files" element={<FactoryFiles />} />
           <Route path="/automations" element={<Automations />} />
+          <Route path="/automations/new" element={<AutomationEdit />} />
+          <Route path="/automations/:factory/:name" element={<AutomationEdit />} />
           <Route path="/integrations" element={<Integrations />} />
           <Route path="/sandboxes" element={<Runners />} />
           <Route path="/runners" element={<Navigate to="/sandboxes" replace />} />
