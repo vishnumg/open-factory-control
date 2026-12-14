@@ -1,11 +1,14 @@
 // This browser's connection to ofrd, and what ofrd reports about itself.
 
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { notifyEnabled, notifySupported, setNotify } from "../notify";
 import { useConnection } from "../connection";
 import { Connect } from "./Connect";
 
 export function Settings() {
   const { client, disconnect } = useConnection();
+  const [notify, setNotifyState] = useState(notifyEnabled);
   const version = useQuery({ queryKey: ["version"], queryFn: () => client!.version(), enabled: !!client });
   return (
     <div className="page narrow">
@@ -33,6 +36,21 @@ export function Settings() {
           ofrd's own settings live in <code>~/.config/ofr/ofrd.toml</code>; change them there and restart ofrd. Waiting
           tasks survive a restart.
         </p>
+      </section>
+      <section className="card">
+        <h2 style={{ margin: "0 0 8px", fontSize: 15 }}>Notifications</h2>
+        {notifySupported() ? (
+          <label className="inline">
+            <input
+              type="checkbox"
+              checked={notify}
+              onChange={async (e) => setNotifyState(await setNotify(e.target.checked))}
+            />{" "}
+            Tell me when a task waits on me or fails, while a control centre tab is open
+          </label>
+        ) : (
+          <p className="muted">This browser cannot show notifications.</p>
+        )}
       </section>
       <section className="card">
         <Connect embedded />

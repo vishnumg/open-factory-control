@@ -466,6 +466,18 @@ tbody tr:last-child td {
   font-weight: 500;
   margin-bottom: 8px;
 }
+.side .new kbd {
+  float: right;
+  font: inherit;
+  font-size: 11px;
+  opacity: 0.6;
+}
+label.inline {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.4rem;
+}
 .side .new:hover {
   text-decoration: none;
   opacity: 0.9;

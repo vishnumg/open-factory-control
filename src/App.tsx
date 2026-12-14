@@ -1,5 +1,7 @@
+import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { NavLink, Link, Navigate, Route, Routes } from "react-router";
+import { NavLink, Link, Navigate, Route, Routes, useNavigate } from "react-router";
+import { useNotifications } from "./notify";
 import type { ReactNode } from "react";
 import { useConnection } from "./connection";
 import { Connect } from "./pages/Connect";
@@ -38,6 +40,9 @@ function Sidebar() {
     refetchInterval: 15_000,
   });
   const count = waitingOnYou(blocked.data ?? []).length;
+  useEffect(() => {
+    document.title = count ? `(${count}) ofr control` : "ofr control";
+  }, [count]);
   return (
     <nav aria-label="Main" className="side">
       <div className="brand">
@@ -47,7 +52,7 @@ function Sidebar() {
         ofr control
       </div>
       <Link to="/new" className="new">
-        New task
+        New task <kbd>N</kbd>
       </Link>
       <div className="group">Work</div>
       <Item to="/" end count={count}>
@@ -73,6 +78,29 @@ function Sidebar() {
   );
 }
 
+/** N opens New task, unless you are typing somewhere. */
+function useNewTaskKey() {
+  const navigate = useNavigate();
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (e.key !== "n" || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))) return;
+      e.preventDefault();
+      navigate("/new");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [navigate]);
+}
+
+/** Behaviour that only runs while connected. */
+function Background() {
+  useNotifications();
+  useNewTaskKey();
+  return null;
+}
+
 export function App() {
   const { client } = useConnection();
   if (!client)
@@ -83,6 +111,7 @@ export function App() {
     );
   return (
     <div className="shell">
+      <Background />
       <Sidebar />
       <main className="content">
         <Routes>
