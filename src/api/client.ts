@@ -1,0 +1,231 @@
+// A small client for ofrd's /v1 API, from the browser.
+//
+// `host` is ofrd's TCP listener, such as `http://127.0.0.1:7420`, or empty
+// for this page's own origin (the dev server's proxy to the Unix socket).
+// Every request carries the token as a bearer token. Activity is read with
+// fetch and a stream reader, not EventSource, because EventSource cannot send
+// an Authorization header and the token must never go in a URL.
+
+import type {
+  Activity,
+  Answer,
+  AutomationView,
+  DeliveryView,
+  ErrorBody,
+  FactoryView,
+  FireAutomation,
+  QuestionView,
+  RunState,
+  SubmitTask,
+  TaskView,
+  VersionView,
+} from "./types";
+
+export interface Connection {
+  host: string;
+  token: string;
+}
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly body: ErrorBody;
+  constructor(status: number, body: ErrorBody) {
+    super(body.error);
+    this.status = status;
+    this.body = body;
+  }
+}
+
+export interface TaskQuery {
+  factory?: string;
+  states?: RunState[];
+  before?: string;
+  limit?: number;
+}
+
+const seg = encodeURIComponent;
+
+export class Client {
+  readonly conn: Connection;
+
+  constructor(conn: Connection) {
+    this.conn = conn;
+  }
+
+  private url(path: string): string {
+    return this.conn.host.replace(/\/+$/, "") + path;
+  }
+
+  private headers(extra: Record<string, string> = {}): Record<string, string> {
+    const h: Record<string, string> = { ...extra };
+    if (this.conn.token) h.Authorization = `Bearer ${this.conn.token}`;
+    return h;
+  }
+
+  private async call<T>(method: string, path: string, body?: unknown): Promise<T> {
+    let resp: Response;
+    try {
+      resp = await fetch(this.url(path), {
+        method,
+        headers: this.headers(body === undefined ? {} : { "Content-Type": "application/json" }),
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+    } catch (e) {
+      throw new ApiError(0, { error: `could not reach ofrd at ${this.conn.host || "this origin"}: ${String(e)}` });
+    }
+    const text = await resp.text();
+    if (!resp.ok) {
+      let err: ErrorBody;
+      try {
+        err = JSON.parse(text) as ErrorBody;
+      } catch {
+        err = { error: `ofrd answered ${resp.status}: ${text}` };
+      }
+      throw new ApiError(resp.status, err);
+    }
+    return JSON.parse(text) as T;
+  }
+
+  version(): Promise<VersionView> {
+    return this.call("GET", "/v1/version");
+  }
+
+  factories(): Promise<FactoryView[]> {
+    return this.call("GET", "/v1/factories");
+  }
+
+  addFactory(path: string): Promise<FactoryView> {
+    return this.call("POST", "/v1/factories", { path });
+  }
+
+  factory(name: string): Promise<FactoryView> {
+    return this.call("GET", `/v1/factories/${seg(name)}`);
+  }
+
+  submit(factory: string, req: SubmitTask): Promise<TaskView> {
+    return this.call("POST", `/v1/factories/${seg(factory)}/tasks`, req);
+  }
+
+  automations(factory: string): Promise<AutomationView[]> {
+    return this.call("GET", `/v1/factories/${seg(factory)}/automations`);
+  }
+
+  fire(factory: string, automation: string, req: FireAutomation): Promise<TaskView> {
+    return this.call("POST", `/v1/factories/${seg(factory)}/automations/${seg(automation)}/fire`, req);
+  }
+
+  deliveries(factory: string, limit = 50): Promise<DeliveryView[]> {
+    return this.call("GET", `/v1/factories/${seg(factory)}/deliveries?limit=${limit}`);
+  }
+
+  tasks(q: TaskQuery = {}): Promise<TaskView[]> {
+    const p = new URLSearchParams();
+    if (q.factory) p.set("factory", q.factory);
+    if (q.states?.length) p.set("state", q.states.join(","));
+    if (q.before) p.set("before", q.before);
+    if (q.limit) p.set("limit", String(q.limit));
+    const qs = p.toString();
+    return this.call("GET", `/v1/tasks${qs ? `?${qs}` : ""}`);
+  }
+
+  task(id: string): Promise<TaskView> {
+    return this.call("GET", `/v1/tasks/${seg(id)}`);
+  }
+
+  cancel(id: string): Promise<TaskView> {
+    return this.call("DELETE", `/v1/tasks/${seg(id)}`);
+  }
+
+  answer(task: string, q: Pick<QuestionView, "stage" | "gate">, answer: Answer): Promise<QuestionView> {
+    const path = q.gate
+      ? `/v1/tasks/${seg(task)}/gates/${seg(q.stage)}/${seg(q.gate)}`
+      : `/v1/tasks/${seg(task)}/stages/${seg(q.stage)}/decision`;
+    return this.call("POST", path, answer);
+  }
+
+  /**
+   * Follow a task's activity: recorded items first, then live ones. Calls
+   * `onItem` for each, and reconnects from the last item seen when the
+   * connection drops, until `signal` aborts.
+   */
+  async followActivity(
+    filter: { task?: string; factory?: string },
+    onItem: (a: Activity) => void,
+    signal: AbortSignal,
+    onError?: (e: unknown) => void,
+  ): Promise<void> {
+    let after = 0;
+    let delay = 500;
+    while (!signal.aborted) {
+      const p = new URLSearchParams();
+      if (filter.task) p.set("task", filter.task);
+      if (filter.factory) p.set("factory", filter.factory);
+      if (after) p.set("after", String(after));
+      try {
+        const resp = await fetch(this.url(`/v1/activity?${p}`), {
+          headers: this.headers({ Accept: "text/event-stream" }),
+          signal,
+        });
+        if (!resp.ok || !resp.body) {
+          const text = await resp.text();
+          let err: ErrorBody;
+          try {
+            err = JSON.parse(text) as ErrorBody;
+          } catch {
+            err = { error: `ofrd answered ${resp.status}` };
+          }
+          throw new ApiError(resp.status, err);
+        }
+        delay = 500;
+        for await (const data of sseData(resp.body)) {
+          const a = JSON.parse(data) as Activity;
+          after = Math.max(after, a.seq);
+          onItem(a);
+        }
+      } catch (e) {
+        if (signal.aborted) return;
+        onError?.(e);
+        // Credentials and missing tasks do not fix themselves.
+        if (e instanceof ApiError && e.status >= 400 && e.status < 500) return;
+      }
+      await sleep(delay, signal);
+      delay = Math.min(delay * 2, 10_000);
+    }
+  }
+}
+
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const t = setTimeout(resolve, ms);
+    signal.addEventListener("abort", () => {
+      clearTimeout(t);
+      resolve();
+    });
+  });
+}
+
+/** The `data` of each server-sent event in a byte stream. */
+export async function* sseData(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buf = "";
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return;
+      buf += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
+      let end: number;
+      while ((end = buf.indexOf("\n\n")) >= 0) {
+        const event = buf.slice(0, end);
+        buf = buf.slice(end + 2);
+        const data = event
+          .split("\n")
+          .filter((l) => l.startsWith("data:"))
+          .map((l) => l.slice(5).replace(/^ /, ""));
+        if (data.length) yield data.join("\n");
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
