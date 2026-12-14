@@ -72,3 +72,13 @@ export function TaskLink({ id, children }: { id: string; children?: ReactNode })
 export function Empty({ children }: { children: ReactNode }) {
   return <p className="empty">{children}</p>;
 }
+
+/** Open gates and decisions: what this task waits on you for. */
+export function openQuestions(t: TaskView) {
+  return t.questions?.filter((q) => q.answer === undefined) ?? [];
+}
+
+/** A task's title: the first line of its prompt. */
+export function title(t: TaskView, max = 80): string {
+  return firstLine(t.prompt.trim(), max) || shortId(t.id);
+}
