@@ -1,27 +1,45 @@
-# ofr control centre
+# Open Factory Control Centre
 
-A browser app for [ofr](https://github.com/vishnumg/open-factory-runtime), the Open Factory Spec runtime. It shows what is waiting on you, lets you answer gates and decisions, watch tasks live, start and cancel tasks, and create, edit and remove factories, automations and integrations.
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-It is static files that talk only to ofrd's `/v1` API, from the browser. There is no server of its own, no accounts and no data store: ofrd holds everything.
+A browser application for operating
+[Open Factory Runtime](https://github.com/vishnumg/open-factory-runtime) (`ofr`).
+It shows what is waiting on you, lets you answer gates and questions, follow tasks
+live, start and cancel tasks, and create, edit and remove factories, automations
+and integrations.
 
-| Screen | What it is for |
+The control centre is a set of static files that talk only to `ofrd`'s `/v1` API
+from the browser. It has no server of its own, no accounts and no data store:
+`ofrd` holds all state.
+
+## Features
+
+| Screen | Purpose |
 | --- | --- |
-| Home | Gates and decisions waiting on you, answered in place; failed tasks until you dismiss them; what is running |
-| Tasks | Every task, newest first, by state (Active, Blocked, Failed, Complete, All) and factory |
-| Task | State, blueprint stage, cost, the runs as a tree, each run's live transcript, its questions; cancel |
-| New task | A manual trigger, like `ofr run`: factory, the foreman or a worker or a stage, prompt, launch repositories |
-| Factories | The factories ofrd hosts; create one from the starter, add or reload one from a path on ofrd's machine |
-| Factory | Blueprint, workers with their effective settings and where each was set, spend, remove the factory |
-| Files | Every file of a factory, editable; ofrd checks the factory as changed before it writes, and refuses a file that changed on disk since you opened it |
-| Automations | Every automation with its trigger, next fire and address; add, edit, pause or delete one with a form; fire one by hand; recent deliveries |
-| Integrations | Slack, GitHub and custom webhooks per factory: the address to paste, whether ofrd has the secrets, last delivery; connect Slack, add or edit a webhook |
-| Secrets | Each factory's declared secrets, set or missing in ofrd, and what uses each (never the values) |
+| Home | Gates and questions waiting on you, answered in place; failed tasks until dismissed; what is running |
+| Tasks | Every task, newest first, filtered by state (Active, Blocked, Failed, Complete, All) and factory |
+| Task | State, blueprint stage, cost, runs as a tree, each run's live transcript and questions; cancel |
+| New task | A manual trigger, like `ofr run`: factory, target (the foreman, a worker or a stage), prompt and launch repositories |
+| Factories | The factories `ofrd` hosts; create one from the starter, or add or reload one from a path on `ofrd`'s machine |
+| Factory | Blueprint, workers with their effective settings and where each was set, spend; remove the factory |
+| Files | Every file of a factory, editable. `ofrd` validates the changed factory before writing, and refuses a file that changed on disk since you opened it |
+| Automations | Every automation with its trigger, next fire and address; add, edit, pause or delete one through a form; fire one by hand; recent deliveries |
+| Integrations | Slack, GitHub and custom webhooks per factory: the address to configure, whether `ofrd` has the secrets, the last delivery; connect Slack, add or edit a webhook |
+| Secrets | Each factory's declared secrets, whether `ofrd` has them, and what uses each. Values are never shown |
 
-Every edit is a change set sent to ofrd (`POST /v1/factories/{f}/changes`): the factory's files stay the source of truth, and YAML is edited so comments and key order survive.
+Every edit is sent to `ofrd` as a change set (`POST /v1/factories/{f}/changes`).
+The factory's files remain the source of truth, and YAML is edited in a way that
+preserves comments and key order.
+
+## Requirements
+
+- A running `ofrd` with its TCP API listener enabled
+- Docker, or Node.js 22 or later, to serve the application
 
 ## Quick start
 
-1. Turn on ofrd's TCP listener in `~/.config/ofr/ofrd.toml`, with this app's origin allowed:
+1. **Enable `ofrd`'s TCP listener.** In `~/.config/ofr/ofrd.toml`, allow this
+   application's origin:
 
    ```toml
    api_listen = "127.0.0.1:7420"
@@ -29,24 +47,43 @@ Every edit is a change set sent to ofrd (`POST /v1/factories/{f}/changes`): the 
    api_cors_origins = ["http://localhost:8080"]
    ```
 
-   Then start ofrd with a token in its environment: `OFRD_API_TOKEN=$(openssl rand -hex 32) ofrd`.
+   Start `ofrd` with a token in its environment:
 
-2. Serve the app, with Docker:
+   ```sh
+   export OFRD_API_TOKEN=$(openssl rand -hex 32)
+   ofrd
+   ```
+
+2. **Serve the application** with Docker:
 
    ```sh
    docker build -t ofr-control .
    docker run --rm -p 8080:8080 -e OFRD_ORIGIN=http://127.0.0.1:7420 ofr-control
    ```
 
-   or with Node: `npm ci && npm run build && npx vite preview --port 8080`.
+   Or with Node.js:
 
-3. Open http://localhost:8080, enter ofrd's address and token, and your name (it is recorded with your answers, like `ofr answer --by`).
+   ```sh
+   npm ci && npm run build && npx vite preview --port 8080
+   ```
 
-The address and token stay in the browser's local storage until you press Disconnect.
+3. **Connect.** Open http://localhost:8080 and enter `ofrd`'s address, the token,
+   and your name. Your name is recorded with your answers, as with
+   `ofr answer --by`.
 
-### From a phone or another machine
+The address and token are kept in the browser's local storage until you choose
+**Disconnect**.
 
-Keep `api_listen` on loopback and reach both ofrd and the app through Tailscale or an SSH tunnel, or give ofrd `api_tls_cert` and `api_tls_key` and listen on a reachable address. ofrd refuses a non-loopback listener without TLS. Add the app's origin, as the browser sees it, to `api_cors_origins`.
+### Access from another machine
+
+Either keep `api_listen` on loopback and reach both `ofrd` and the application
+through Tailscale or an SSH tunnel, or configure `api_tls_cert` and `api_tls_key`
+and listen on a reachable address. `ofrd` refuses a non-loopback listener without
+TLS. In both cases, add the application's origin, as the browser sees it, to
+`api_cors_origins`.
+
+See the `ofrd` [configuration reference](https://github.com/vishnumg/open-factory-runtime/blob/main/docs/ofrd.md#tcp-api-listener)
+for every option.
 
 ## Development
 
@@ -54,20 +91,38 @@ Keep `api_listen` on loopback and reach both ofrd and the app through Tailscale 
 npm install
 npm run dev      # http://localhost:5173
 npm test         # Vitest
-npm run lint     # TypeScript
+npm run lint     # TypeScript type check
 ```
 
-The dev server proxies `/v1` to ofrd's Unix socket (`$OFR_SOCKET`, else `$XDG_RUNTIME_DIR/ofr/ofrd.sock`), so leave the address empty on the connect page and no TCP listener is needed.
+The development server proxies `/v1` to `ofrd`'s Unix socket (`$OFR_SOCKET`, else
+`$XDG_RUNTIME_DIR/ofr/ofrd.sock`), so no TCP listener is needed: leave the address
+empty on the connect page.
 
-The API types in `src/api/types.ts` are written by hand to mirror ofr's `ofr-types` crate. Keep them in step with it.
+The API types in `src/api/types.ts` are maintained by hand to mirror the
+`ofr-types` crate in Open Factory Runtime. Keep them in step with it.
 
-## How it works
+## Design
 
-- Lists refresh every few seconds. A task's page follows `GET /v1/activity?task=…` live, and picks up after the last item it saw when the connection drops.
-- Activity is read with `fetch` and a stream reader rather than `EventSource`, because `EventSource` cannot send the token header, and the token never goes in a URL.
-- Agent text is untrusted. It is rendered only as text, and the nginx image sends a strict Content-Security-Policy.
-- Dismissing a failure on Home is remembered in this browser only. ofr has no "resolved" state.
+- Lists refresh every few seconds. A task's page follows
+  `GET /v1/activity?task=…` live, and resumes after the last item it received when
+  the connection drops.
+- Activity is read with `fetch` and a stream reader rather than `EventSource`,
+  because `EventSource` cannot send an authorization header, and the token is never
+  placed in a URL.
+- Dismissing a failure on Home is remembered in the current browser only; `ofr`
+  has no "resolved" state.
+
+## Security
+
+- Agent output is untrusted. It is rendered only as text, never as HTML.
+- The nginx image sends a strict Content-Security-Policy that allows connections
+  only to the application itself and `OFRD_ORIGIN`.
+- The token grants full control of `ofrd`. Treat it as you would SSH access to
+  that machine.
+
+Report vulnerabilities through
+[GitHub security advisories](https://github.com/vishnumg/open-factory-control/security/advisories/new).
 
 ## License
 
-Apache-2.0
+Licensed under the [Apache License, Version 2.0](LICENSE).
