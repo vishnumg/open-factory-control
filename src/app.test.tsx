@@ -3,7 +3,7 @@ import { render, screen } from "@testing-library/react";
 import { sseData } from "./api/client";
 import { suggestedAnswers } from "./components/AnswerForm";
 import { ActivityItem } from "./components/Transcript";
-import { ago, firstLine, shortId, targetText } from "./components/bits";
+import { ago, firstLine, isConversation, kindOf, openReply, shortId, targetText, waitReason, where } from "./components/bits";
 import { parseRepos } from "./pages/NewTask";
 import type { Activity } from "./api/types";
 
@@ -242,5 +242,44 @@ describe("task conversation", () => {
       now,
     );
     expect(got).toEqual({ runs: 2, done: 1, last: "2026-12-14T03:00:00Z" });
+  });
+});
+
+describe("talking to the foreman", () => {
+  const reply = { id: "y", task: "c", run: "r", kind: "reply" as const, stage: "", prompt: "Which way?", openedAt: "" };
+  const root = { id: "r", task: "c", worker: "foreman", state: "BLOCKED" as const, createdAt: "" };
+
+  it("tells a reply from a gate or a decision, also from an older ofrd", () => {
+    expect(kindOf({ ...reply, kind: undefined, gate: "approval" })).toBe("gate");
+    expect(kindOf({ ...reply, kind: undefined })).toBe("decision");
+    const t = task("c", "BLOCKED", { questions: [reply], runs: [root] });
+    expect(openReply(t)?.id).toBe("y");
+    expect(waitReason(t)).toBe("Your turn");
+    expect(where(t)).toBe("foreman");
+  });
+
+  it("knows which tasks are conversations, as ofrd decides", () => {
+    const by = (trigger?: TaskView["trigger"]) => task("c", "INPROGRESS", { runs: [root], trigger });
+    expect(isConversation(by(), "foreman")).toBe(true);
+    expect(isConversation(by({ automation: "nightly", schedule: "n" }), "foreman")).toBe(false);
+    const thread = { integration: "slack", channel: "C", thread: "1", message: "1" };
+    expect(isConversation(by({ automation: "m", provider: "slack", thread }), "foreman")).toBe(true);
+    expect(isConversation(by(), "helper")).toBe(false);
+  });
+
+  it("shows your messages and how the conversation ended", () => {
+    const base = { schema: 1, time: "2026-12-14T10:00:00Z", factory: "f", task: "c", run: "r" };
+    const items = [
+      { ...base, seq: 1, kind: "message", text: "Which way?" },
+      { ...base, seq: 2, kind: "your_turn", question: "y", message: "Which way?" },
+      { ...base, seq: 3, kind: "user_message", text: "Events API", by: "vishnu" },
+      { ...base, seq: 4, kind: "user_message", text: "and tests", by: "vishnu", queued: true },
+      { ...base, seq: 5, kind: "conversation_ended", by: "foreman", summary: "Built it" },
+    ] as Activity[];
+    render(<Conversation task={task("c", "SUCCEEDED", { runs: [root] })} items={items} />);
+    expect(screen.getByText("Events API")).toBeTruthy();
+    expect(screen.getByText(/for the foreman's next turn/)).toBeTruthy();
+    expect(screen.getByText("The foreman ended the task")).toBeTruthy();
+    expect(screen.getByText("Built it")).toBeTruthy();
   });
 });

@@ -9,7 +9,7 @@
 import { useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useConnection } from "./connection";
-import { openQuestions, title } from "./components/bits";
+import { kindOf, openQuestions, title } from "./components/bits";
 
 const KEY = "ofr-control.notify";
 const KINDS_KEY = "ofr-control.notify.kinds";
@@ -92,7 +92,12 @@ export function useNotifications() {
         items.push({
           key: `q:${q.id}`,
           kind: "questions",
-          head: q.gate ? `Gate ${q.gate} · ${t.factory}` : `Decision · ${t.factory}`,
+          head:
+            kindOf(q) === "reply"
+              ? `Your turn · ${t.factory}`
+              : q.gate
+                ? `Gate ${q.gate} · ${t.factory}`
+                : `Decision · ${t.factory}`,
           body: `${title(t, 60)}\n${q.prompt}`,
           task: t.id,
         });

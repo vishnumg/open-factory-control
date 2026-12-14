@@ -21,6 +21,7 @@ import type {
   QuestionView,
   RunState,
   SecretStatus,
+  SendMessage,
   SubmitTask,
   TaskView,
   VersionView,
@@ -170,6 +171,16 @@ export class Client {
 
   cancel(id: string): Promise<TaskView> {
     return this.call("DELETE", `/v1/tasks/${seg(id)}`);
+  }
+
+  /** Your next message to the foreman of a conversation; waits for its turn if it is working. */
+  sendMessage(task: string, message: SendMessage): Promise<TaskView> {
+    return this.call("POST", `/v1/tasks/${seg(task)}/messages`, message);
+  }
+
+  /** End a conversation: now, or when the foreman's turn ends. The task ends SUCCEEDED. */
+  endTask(task: string, by?: string): Promise<TaskView> {
+    return this.call("POST", `/v1/tasks/${seg(task)}/end`, by ? { by } : {});
   }
 
   answer(task: string, q: Pick<QuestionView, "stage" | "gate">, answer: Answer): Promise<QuestionView> {

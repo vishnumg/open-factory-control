@@ -6,9 +6,9 @@ It is static files that talk only to ofrd's `/v1` API, from the browser. There i
 
 | Screen | What it is for |
 | --- | --- |
-| Home | Gates and decisions waiting on you, answered in place; failed tasks until you dismiss them; what is running |
+| Home | Gates, decisions and the foreman's "your turn" waiting on you, answered or replied to in place; failed tasks until you dismiss them; what is running |
 | Tasks | Every task, newest first, by state (Active, Blocked, Failed, Complete, All) and factory |
-| Task | State, blueprint stage, cost, the runs as a tree, each run's live transcript, its questions; cancel |
+| Task | A conversation with the foreman: the live transcript, its questions, and a box for your next message (queued while the foreman works); state, blueprint stage, cost and the runs as a tree; end or cancel |
 | New task | A manual trigger, like `ofr run`: factory, the foreman or a worker or a stage, prompt, launch repositories |
 | Factories | The factories ofrd hosts; create one from the starter, add or reload one from a path on ofrd's machine |
 | Factory | Blueprint, workers with their effective settings and where each was set, spend, remove the factory |

@@ -1,4 +1,5 @@
-// Home: what needs you first (gates and decisions, answered in place), then
+// Home: what needs you first (gates, decisions and the foreman's "your
+// turn", answered in place), then
 // what is running, what failed, what just finished, and how ofrd is. Each
 // thing here has its own home screen; Home links there.
 
@@ -7,7 +8,7 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { useClient } from "../connection";
 import { isFinal, type DeliveryView, type TaskView } from "../api/types";
-import { QuestionCard } from "../components/AnswerForm";
+import { QuestionCard, ReplyCard } from "../components/AnswerForm";
 import {
   Ago,
   Empty,
@@ -15,8 +16,10 @@ import {
   StateBadge,
   cost,
   isToday,
+  kindOf,
   money,
   openQuestions,
+  questionLabel,
   startedBy,
   title,
   where,
@@ -124,13 +127,13 @@ export function Home() {
 
   const waiting = waitingOnYou(blocked.data ?? []);
   const questions = waiting.flatMap(openQuestions);
-  const gates = questions.filter((q) => q.gate).length;
+  const count = (k: string) => questions.filter((q) => kindOf(q) === k).length;
   const failures = (failed.data ?? []).filter((t) => !dismissed.has(t.id));
   const live = running.data ?? [];
   const queued = live.filter((t) => t.state === "QUEUED").length;
   const all = recent.data ?? [];
   const endedToday = all.filter((t) => isFinal(t.state) && isToday(t.finishedAt));
-  const count = (s: string) => endedToday.filter((t) => t.state === s).length;
+  const ended = (s: string) => endedToday.filter((t) => t.state === s).length;
   const results = all.filter((t) => t.state === "SUCCEEDED" || t.state === "CANCELLED").slice(0, 6);
 
   return (
@@ -147,7 +150,7 @@ export function Home() {
           <span className="key">Waiting on you</span>
           <span className="val need">{waiting.length}</span>
           <span className="sub">
-            {plural(gates, "gate")} · {plural(questions.length - gates, "decision")}
+            {plural(count("gate"), "gate")} · {plural(count("decision"), "decision")} · {plural(count("reply"), "reply", "replies")}
           </span>
         </Link>
         <Link to="/tasks?view=list" className="tile">
@@ -162,7 +165,7 @@ export function Home() {
           <span className="key">Finished today</span>
           <span className="val">{endedToday.length}</span>
           <span className="sub">
-            {count("SUCCEEDED")} done · {count("FAILED") + count("ERROR")} failed · {count("CANCELLED")} cancelled
+            {ended("SUCCEEDED")} done · {ended("FAILED") + ended("ERROR")} failed · {ended("CANCELLED")} cancelled
           </span>
         </Link>
         <div className="tile">
@@ -178,14 +181,19 @@ export function Home() {
       {waiting.map((t) => (
         <section key={t.id} className="card waiting">
           <div className="card-meta">
-            {openQuestions(t)[0]?.gate ? "Gate" : "Decision"} · {meta(t)} · <Ago time={openQuestions(t)[0]?.openedAt ?? t.createdAt} />
+            <span className="badge state-blocked">{questionLabel(openQuestions(t)[0])}</span> {meta(t)} ·{" "}
+            <Ago time={openQuestions(t)[0]?.openedAt ?? t.createdAt} />
           </div>
           <Link to={`/tasks/${t.id}`} className="card-title">
             {title(t)}
           </Link>
-          {openQuestions(t).map((q) => (
-            <QuestionCard key={q.id} question={q} task={t.id} />
-          ))}
+          {openQuestions(t).map((q) =>
+            kindOf(q) === "reply" ? (
+              <ReplyCard key={q.id} question={q} task={t.id} />
+            ) : (
+              <QuestionCard key={q.id} question={q} task={t.id} />
+            ),
+          )}
         </section>
       ))}
 

@@ -1,4 +1,5 @@
-// Answer an open gate or decision, like `ofr answer`.
+// Answer an open gate or decision, like `ofr answer`, or reply to the
+// foreman when it is your turn, like `ofr say`.
 
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -72,6 +73,49 @@ export function QuestionCard({ question, task }: { question: QuestionView; task:
         </form>
       )}
       <ErrorText error={answer.error} />
+    </div>
+  );
+}
+
+/** The foreman's "your turn": its message and a box to reply. */
+export function ReplyCard({ question, task }: { question: QuestionView; task: string }) {
+  const client = useClient();
+  const by = useAnswerer();
+  const qc = useQueryClient();
+  const [text, setText] = useState("");
+  const send = useMutation({
+    mutationFn: (t: string) => client.sendMessage(task, { text: t, by }),
+    onSuccess: () => {
+      setText("");
+      return qc.invalidateQueries({ queryKey: ["tasks"] });
+    },
+  });
+  return (
+    <div className="reply-card">
+      <div className="bubble-agent">
+        <span className="avatar" aria-hidden="true">
+          F
+        </span>
+        <div className="text">{question.prompt || "Your turn."}</div>
+      </div>
+      <form
+        className="answer-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (text.trim()) send.mutate(text.trim());
+        }}
+      >
+        <input
+          aria-label="Reply to the foreman"
+          placeholder="Reply to the foreman…"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+        />
+        <button type="submit" disabled={send.isPending || !text.trim()}>
+          Send
+        </button>
+      </form>
+      <ErrorText error={send.error} />
     </div>
   );
 }
