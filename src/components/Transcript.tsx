@@ -1,0 +1,113 @@
+// A run's activity as a readable transcript. Agent text is untrusted: it is
+// only ever rendered as text, never as HTML.
+
+import { useState } from "react";
+import type { Activity } from "../api/types";
+
+function Fold({ title, body, error }: { title: string; body: string; error?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const long = body.length > 240 || body.includes("\n");
+  return (
+    <div className={`fold${error ? " is-error" : ""}`}>
+      <button type="button" className="fold-title" onClick={() => setOpen(!open)} aria-expanded={open}>
+        {title}
+      </button>
+      {(open || !long) && body && <pre>{body}</pre>}
+      {!open && long && <pre className="preview">{body.slice(0, 200)}…</pre>}
+    </div>
+  );
+}
+
+export function ActivityItem({ a }: { a: Activity }) {
+  switch (a.kind) {
+    case "task_submitted":
+      return <div className="item meta">Task submitted{a.trigger ? ` by automation ${a.trigger.automation}` : ""}</div>;
+    case "run_state":
+      return (
+        <div className="item meta">
+          {a.worker} is <strong>{a.state}</strong>
+          {a.reason && <>: {a.reason}</>}
+        </div>
+      );
+    case "sandbox_ready":
+      return <div className="item meta">Sandbox ready ({a.image})</div>;
+    case "repo_checked_out":
+      return (
+        <div className="item meta">
+          Checked out {a.repo} at <code>{a.commit.slice(0, 10)}</code> into {a.path}
+        </div>
+      );
+    case "setup_command":
+      return <Fold title={`$ ${a.command} (exit ${a.exit_code})`} body={a.output ?? ""} error={a.exit_code !== 0} />;
+    case "notice":
+      return <div className="item meta">{a.message}</div>;
+    case "harness_started":
+      return (
+        <div className="item meta">
+          {a.harness} started{a.model ? ` with ${a.model}` : ""}
+        </div>
+      );
+    case "message":
+      return <div className="item message">{a.text}</div>;
+    case "tool_call":
+      return <Fold title={`Tool: ${a.name}`} body={JSON.stringify(a.input, null, 2)} />;
+    case "tool_result":
+      return <Fold title={a.is_error ? "Tool error" : "Tool result"} body={a.output} error={a.is_error} />;
+    case "stage_started":
+      return (
+        <div className="item stage">
+          Stage <strong>{a.stage}</strong> started ({a.worker}, {a.execution})
+        </div>
+      );
+    case "stage_finished":
+      return (
+        <div className="item stage">
+          Stage <strong>{a.stage}</strong> finished, going to <strong>{a.to}</strong>
+        </div>
+      );
+    case "gate_opened":
+      return (
+        <div className="item ask">
+          Gate <strong>{a.gate}</strong> opened at {a.stage}: {a.prompt}
+        </div>
+      );
+    case "decision_asked":
+      return (
+        <div className="item ask">
+          Asked at {a.stage}: {a.prompt}
+        </div>
+      );
+    case "answered":
+      return (
+        <div className="item ask">
+          Answered <strong>{a.answer}</strong>
+          {a.by && <> by {a.by}</>}
+        </div>
+      );
+    case "result":
+      return (
+        <div className={`item result${a.is_error ? " is-error" : ""}`}>
+          <div className="label">
+            Result
+            {a.cost_usd !== undefined && ` · $${a.cost_usd.toFixed(2)}`}
+            {a.turns !== undefined && ` · ${a.turns} turns`}
+            {a.duration_ms !== undefined && ` · ${Math.round(a.duration_ms / 1000)}s`}
+          </div>
+          {a.text && <div className="message">{a.text}</div>}
+        </div>
+      );
+    default:
+      return <div className="item meta">{(a as { kind: string }).kind.replace(/_/g, " ")}</div>;
+  }
+}
+
+export function Transcript({ items }: { items: Activity[] }) {
+  if (!items.length) return <p className="empty">Nothing yet.</p>;
+  return (
+    <div className="transcript">
+      {items.map((a) => (
+        <ActivityItem key={a.seq} a={a} />
+      ))}
+    </div>
+  );
+}

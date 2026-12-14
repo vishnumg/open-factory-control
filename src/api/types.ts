@@ -1,0 +1,200 @@
+// The /v1 API's JSON, mirrored by hand from ofr's `ofr-types` crate.
+// Keep in step with it: field names are camelCase there, except inside
+// activity kinds, whose fields keep Rust's snake_case.
+
+export type RunState =
+  | "QUEUED"
+  | "INPROGRESS"
+  | "BLOCKED"
+  | "SUCCEEDED"
+  | "FAILED"
+  | "ERROR"
+  | "CANCELLED";
+
+export const UNFINISHED: RunState[] = ["QUEUED", "INPROGRESS", "BLOCKED"];
+
+export function isFinal(s: RunState): boolean {
+  return !UNFINISHED.includes(s);
+}
+
+export interface Target {
+  worker?: string;
+  stage?: string;
+}
+
+export interface RepoRequest {
+  owner: string;
+  name: string;
+  codeForge?: string;
+}
+
+export interface SubmitTask extends Target {
+  prompt: string;
+  repos?: RepoRequest[];
+}
+
+export interface FactoryView {
+  name: string;
+  path: string;
+  description?: string;
+  workers: string[];
+  foreman: string;
+  hasBlueprint: boolean;
+  addedAt: string;
+}
+
+export interface TriggerView {
+  automation: string;
+  provider?: string;
+  event?: string;
+  schedule?: string;
+  webhook?: string;
+  delivery?: string;
+  firedBy?: string;
+}
+
+export interface RunView {
+  id: string;
+  task: string;
+  parent?: string;
+  worker: string;
+  state: RunState;
+  reason?: string;
+  createdAt: string;
+  finishedAt?: string;
+  result?: string;
+  costUsd?: number;
+  stage?: string;
+}
+
+export interface QuestionView {
+  id: string;
+  task: string;
+  run: string;
+  stage: string;
+  gate?: string;
+  prompt: string;
+  outputs?: string;
+  note?: string;
+  openedAt: string;
+  answer?: string;
+  answeredBy?: string;
+  answeredAt?: string;
+}
+
+export interface TaskView {
+  id: string;
+  factory: string;
+  target: Target;
+  prompt: string;
+  state: RunState;
+  createdAt: string;
+  finishedAt?: string;
+  runs: RunView[];
+  stage?: string;
+  stageDisplay?: string;
+  questions?: QuestionView[];
+  trigger?: TriggerView;
+}
+
+export interface TriggerSummary {
+  provider: string;
+  event: string;
+  cron?: string;
+  schedule?: string;
+  nextFire?: string;
+  webhook?: string;
+  path?: string;
+  url?: string;
+}
+
+export interface AutomationView {
+  name: string;
+  displayName?: string;
+  enabled: boolean;
+  target: Target;
+  triggers: TriggerSummary[];
+}
+
+export interface FireAutomation {
+  payload?: unknown;
+  by?: string;
+}
+
+export type DeliveryOutcome = "accepted" | "duplicate" | "rejected";
+
+export interface DeliveryView {
+  id: string;
+  factory: string;
+  source: string;
+  receivedAt: string;
+  key: string;
+  outcome: DeliveryOutcome;
+  status: number;
+  provider?: string;
+  event?: string;
+  note?: string;
+  started?: { automation: string; task: string }[];
+}
+
+export interface Answer {
+  answer: string;
+  by?: string;
+}
+
+export interface VersionView {
+  version: string;
+  api: string;
+  specVersion: string;
+}
+
+export interface ErrorBody {
+  error: string;
+  diagnostics?: string[];
+}
+
+/** What happened. Kinds this app does not know yet are shown as their name. */
+export type ActivityKind =
+  | { kind: "task_submitted"; target: Target; prompt: string; trigger?: TriggerView }
+  | { kind: "run_state"; worker: string; state: RunState; parent?: string; reason?: string }
+  | { kind: "sandbox_ready"; runner: string; image: string }
+  | { kind: "repo_checked_out"; repo: string; path: string; commit: string }
+  | { kind: "setup_command"; command: string; exit_code: number; output?: string }
+  | { kind: "notice"; message: string }
+  | { kind: "harness_started"; harness: string; model?: string; session?: string }
+  | { kind: "message"; text: string }
+  | { kind: "tool_call"; id: string; name: string; input: unknown }
+  | { kind: "tool_result"; id: string; output: string; is_error?: boolean }
+  | { kind: "stage_started"; stage: string; worker: string; execution: string; inputs?: string }
+  | { kind: "stage_finished"; stage: string; to: string; outputs?: string }
+  | {
+      kind: "gate_opened";
+      question: string;
+      stage: string;
+      gate: string;
+      prompt: string;
+      outputs: string;
+      note?: string;
+    }
+  | { kind: "decision_asked"; question: string; stage: string; prompt: string }
+  | { kind: "answered"; question: string; stage: string; gate?: string; answer: string; by?: string }
+  | {
+      kind: "result";
+      text?: string;
+      is_error: boolean;
+      cost_usd?: number;
+      input_tokens?: number;
+      output_tokens?: number;
+      turns?: number;
+      duration_ms?: number;
+    }
+  | { kind: "other"; [field: string]: unknown };
+
+export type Activity = {
+  schema: number;
+  seq: number;
+  time: string;
+  factory: string;
+  task: string;
+  run?: string;
+} & ActivityKind;
