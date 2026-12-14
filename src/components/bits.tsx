@@ -82,3 +82,37 @@ export function openQuestions(t: TaskView) {
 export function title(t: TaskView, max = 80): string {
   return firstLine(t.prompt.trim(), max) || shortId(t.id);
 }
+
+/** Who or what started the task, in a few words. */
+export function startedBy(t: TaskView): string {
+  const tr = t.trigger;
+  if (!tr) return "You";
+  if (tr.schedule) return "Schedule";
+  if (tr.webhook) return `Webhook ${tr.webhook}`;
+  if (tr.provider === "github") return "GitHub";
+  if (tr.provider === "slack") return "Slack";
+  if (tr.provider) return tr.provider;
+  return tr.firedBy ? `${tr.firedBy} (fired ${tr.automation})` : `Automation ${tr.automation}`;
+}
+
+export function isToday(time: string | undefined, now = new Date()): boolean {
+  if (!time) return false;
+  const d = new Date(time);
+  return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+}
+
+/** Where a task is: the stage (and gate) it is at, or the worker. */
+export function where(t: TaskView): string {
+  const q = openQuestions(t)[0];
+  if (q) return q.gate ? `${q.stage} → ${q.gate}` : `at ${q.stage}, no edge held`;
+  if (t.stageDisplay || t.stage) return (t.stageDisplay ?? t.stage)!;
+  if (t.target.worker) return `worker ${t.target.worker}`;
+  return "foreman";
+}
+
+/** What a task waits on you for, in a word or two. */
+export function waitReason(t: TaskView): string | undefined {
+  const q = openQuestions(t)[0];
+  if (!q) return undefined;
+  return q.gate ? `Gate: ${q.gate}` : "Decision: no edge held";
+}

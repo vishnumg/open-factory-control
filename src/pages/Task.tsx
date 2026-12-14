@@ -1,16 +1,20 @@
-// One task: its state, questions, runs and live transcript.
+// One task as a conversation: your prompt, what the agents say, stages as
+// cards, questions answered in place, tool calls folded away. Status, runs
+// and the session sit in the side panel.
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useParams } from "react-router";
+import { Link, useParams } from "react-router";
 import { useClient } from "../connection";
-import { isFinal, type Activity, type RunView } from "../api/types";
+import { isFinal, type Activity, type QuestionView, type RunView, type TaskView } from "../api/types";
 import { QuestionCard } from "../components/AnswerForm";
-import { Transcript } from "../components/Transcript";
-import { Ago, ErrorText, StateBadge, cost, firstLine, money, shortId, targetText } from "../components/bits";
+import { ActivityItem } from "../components/Transcript";
+import { Ago, ErrorText, StateBadge, cost, money, openQuestions, shortId, startedBy, targetText, title } from "../components/bits";
 
 /** Kinds after which the task row has changed. */
 const CHANGES = new Set(["run_state", "stage_started", "stage_finished", "gate_opened", "decision_asked", "answered", "result"]);
+/** Kinds folded into "Worked" groups. */
+const WORK = new Set(["tool_call", "tool_result", "setup_command", "sandbox_ready", "repo_checked_out", "harness_started"]);
 
 function useActivity(task: string) {
   const client = useClient();
@@ -69,6 +73,176 @@ export function stagesReached(runs: RunView[]): string[] {
   return out;
 }
 
+function Worked({ items }: { items: Activity[] }) {
+  const calls = items.filter((a) => a.kind === "tool_call").length;
+  const failed = items.some((a) => (a.kind === "tool_result" && a.is_error) || (a.kind === "setup_command" && a.exit_code !== 0));
+  return (
+    <details className="worked">
+      <summary>
+        {calls ? `Worked · ${calls} tool ${calls === 1 ? "call" : "calls"}` : "Set up the sandbox"}
+        {failed && " · some failed"}
+      </summary>
+      <div className="inner">
+        {items.map((a) => (
+          <ActivityItem key={a.seq} a={a} />
+        ))}
+      </div>
+    </details>
+  );
+}
+
+function Agent({ who, children }: { who: string; children: ReactNode }) {
+  return (
+    <div className="bubble-agent">
+      <span className="avatar" aria-hidden="true">
+        {who.slice(0, 1).toUpperCase()}
+      </span>
+      <div>
+        <div className="who">{who}</div>
+        <div className="text">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+/** The conversation, built from the activity stream. */
+export function Conversation({ task, items }: { task: TaskView; items: Activity[] }) {
+  const workerOf = new Map(task.runs.map((r) => [r.id, r.worker]));
+  const questions = new Map<string, QuestionView>((task.questions ?? []).map((q) => [q.id, q]));
+  const out: ReactNode[] = [
+    <div key="prompt" className="bubble-you">
+      <div className="who">
+        {startedBy(task)} · <Ago time={task.createdAt} />
+      </div>
+      <div className="text">{task.prompt}</div>
+    </div>,
+  ];
+  let work: Activity[] = [];
+  const flushWork = () => {
+    if (work.length) out.push(<Worked key={`w${work[0].seq}`} items={work} />);
+    work = [];
+  };
+  for (const a of items) {
+    if (WORK.has(a.kind)) {
+      work.push(a);
+      continue;
+    }
+    flushWork();
+    const who = (a.run && workerOf.get(a.run)) || "agent";
+    switch (a.kind) {
+      case "task_submitted":
+        break;
+      case "message":
+        out.push(
+          <Agent key={a.seq} who={who}>
+            {a.text}
+          </Agent>,
+        );
+        break;
+      case "stage_started":
+        out.push(
+          <div key={a.seq} className="stage-card">
+            <span className="kind">Stage</span>
+            <b>{a.stage}</b>
+            <span className="muted">
+              {a.worker} · {a.execution}
+            </span>
+            {a.inputs && <span className="detail">{a.inputs}</span>}
+          </div>,
+        );
+        break;
+      case "stage_finished":
+        out.push(
+          <div key={a.seq} className="stage-card">
+            <span className="kind">Finished</span>
+            <b>{a.stage}</b>
+            <span className="muted">→ {a.to}</span>
+            {a.outputs && <span className="detail">{a.outputs}</span>}
+          </div>,
+        );
+        break;
+      case "gate_opened":
+      case "decision_asked": {
+        const q = questions.get(a.question);
+        if (q && q.answer === undefined) out.push(<QuestionCard key={a.seq} question={q} task={task.id} />);
+        else
+          out.push(
+            <div key={a.seq} className="stage-card">
+              <span className="kind">{a.kind === "gate_opened" ? `Gate · ${a.stage} → ${a.gate}` : `Decision · ${a.stage}`}</span>
+              <span>{a.prompt}</span>
+            </div>,
+          );
+        break;
+      }
+      case "answered":
+        out.push(
+          <div key={a.seq} className="bubble-you">
+            <div className="who">{a.by ?? "Answer"}</div>
+            <div className="text">{a.answer}</div>
+          </div>,
+        );
+        break;
+      case "run_state":
+        if (a.state === "QUEUED" || a.state === "INPROGRESS") break;
+        out.push(
+          <div key={a.seq} className={a.state === "FAILED" || a.state === "ERROR" ? "meta-line bad" : "meta-line"}>
+            {a.worker} {a.state.toLowerCase()}
+            {a.reason && `: ${a.reason}`}
+          </div>,
+        );
+        break;
+      case "notice":
+        out.push(
+          <div key={a.seq} className="meta-line">
+            {a.message}
+          </div>,
+        );
+        break;
+      case "result":
+        out.push(
+          <div key={a.seq} className={a.is_error ? "result-card is-error" : "result-card"}>
+            <div className="label">
+              {who} finished
+              {a.cost_usd !== undefined && ` · $${a.cost_usd.toFixed(2)}`}
+              {a.turns !== undefined && ` · ${a.turns} turns`}
+              {a.duration_ms !== undefined && ` · ${Math.round(a.duration_ms / 1000)}s`}
+            </div>
+            {a.text && <div className="message">{a.text}</div>}
+          </div>,
+        );
+        break;
+      default:
+        out.push(<ActivityItem key={a.seq} a={a} />);
+    }
+  }
+  flushWork();
+  return <div className="convo">{out}</div>;
+}
+
+function StageStrip({ task, items }: { task: TaskView; items: Activity[] }) {
+  const stages = stagesReached(task.runs);
+  if (!stages.length) return null;
+  const now = isFinal(task.state) ? undefined : task.stage;
+  const q = openQuestions(task)[0];
+  const done = new Set(items.flatMap((a) => (a.kind === "stage_finished" ? [a.stage] : [])));
+  return (
+    <ol className="stages" aria-label="Stages" style={{ listStyle: "none", padding: 0 }}>
+      {stages.flatMap((s, i) => [
+        i > 0 ? (
+          <li key={`a-${s}`} className="arrow" aria-hidden="true">
+            →
+          </li>
+        ) : null,
+        <li key={s} className={`st${s === now ? (q ? " wait" : " now") : done.has(s) ? " done" : ""}`}>
+          {s}
+          {s === now && q?.gate && ` · ${q.gate} gate`}
+          {s !== now && done.has(s) && " ✓"}
+        </li>,
+      ])}
+    </ol>
+  );
+}
+
 export function Task() {
   const { id = "" } = useParams();
   const client = useClient();
@@ -85,47 +259,36 @@ export function Task() {
   if (task.error) return <ErrorText error={task.error} />;
   const t = task.data;
   if (!t) return <p className="muted">Loading…</p>;
-  const open = t.questions?.filter((q) => q.answer === undefined) ?? [];
+  const waiting = openQuestions(t).length > 0;
   const shown = run ? items.filter((a) => a.run === run || (!a.run && run === t.runs[0]?.id)) : items;
-  const stages = stagesReached(t.runs);
-  const session = [...items].reverse().find((a) => a.kind === "harness_started");
-  const sandbox = [...items].reverse().find((a) => a.kind === "sandbox_ready");
+  const last = <K extends Activity["kind"]>(kind: K) =>
+    [...items].reverse().find((a) => a.kind === kind) as Extract<Activity, { kind: K }> | undefined;
+  const session = last("harness_started");
+  const sandbox = last("sandbox_ready");
+  const workspace = last("repo_checked_out");
+  const tokens = items.reduce(
+    (n, a) => (a.kind === "result" ? [n[0] + (a.input_tokens ?? 0), n[1] + (a.output_tokens ?? 0)] : n),
+    [0, 0],
+  );
 
   return (
     <div className="page wide">
       <div className="task-layout">
         <div className="task-main">
-          <h1 style={{ margin: "0 0 6px", fontSize: 22 }}>{firstLine(t.prompt, 90)}</h1>
-          <p className="muted" style={{ margin: "0 0 8px" }}>
-            <StateBadge state={t.state} /> {t.factory} · {targetText(t.target)} · <code>{shortId(t.id)}</code>
-          </p>
-          {stages.length > 0 && (
-            <div className="stages" aria-label="Stages">
-              {stages.map((s, i) => (
-                <span key={s} className={s === t.stage ? "on" : "muted"}>
-                  {i > 0 && <span aria-hidden="true">→ </span>}
-                  {s}
-                </span>
-              ))}
-            </div>
-          )}
-          <pre className="task-prompt">{t.prompt}</pre>
+          <div className="hint">
+            <Link to="/tasks">Tasks</Link> · {t.factory} · {targetText(t.target)} · started <Ago time={t.createdAt} /> by{" "}
+            {startedBy(t)}
+          </div>
+          <h1 style={{ margin: "4px 0 8px", fontSize: 22 }}>{title(t, 120)}</h1>
+          <StageStrip task={t} items={items} />
 
-          <h2 className="k">Conversation</h2>
           <ErrorText error={streamError} />
-          <Transcript items={shown} />
+          <Conversation task={t} items={shown} />
 
-          {open.length > 0 ? (
-            <section aria-label="Waiting on you">
-              <h2 className="k need">Waiting on you</h2>
-              {open.map((q) => (
-                <QuestionCard key={q.id} question={q} task={t.id} />
-              ))}
-            </section>
-          ) : (
+          {!isFinal(t.state) && !waiting && (
             <div className="composer">
               <label htmlFor="reply" className="hint">
-                Reply to the foreman
+                Message the foreman
               </label>
               <textarea id="reply" rows={3} disabled placeholder="Write to the foreman…" />
               <span className="hint">
@@ -139,36 +302,32 @@ export function Task() {
         <aside className="task-side">
           <section className="panel">
             <h2>Status</h2>
+            <p style={{ margin: "0 0 8px" }}>
+              {waiting ? <span className="badge state-blocked">Waiting on you</span> : <StateBadge state={t.state} />}
+              {(t.stageDisplay || t.stage) && <span className="muted"> at {t.stageDisplay ?? t.stage}</span>}
+            </p>
             <dl className="facts" style={{ margin: 0 }}>
-              <dt>State</dt>
-              <dd>
-                <StateBadge state={t.state} />
-              </dd>
-              {(t.stageDisplay || t.stage) && (
+              {t.finishedAt && (
                 <>
-                  <dt>Stage</dt>
-                  <dd>{t.stageDisplay ?? t.stage}</dd>
+                  <dt>Ended</dt>
+                  <dd>
+                    <Ago time={t.finishedAt} />
+                  </dd>
                 </>
               )}
-              <dt>Started</dt>
-              <dd>
-                <Ago time={t.createdAt} />
-              </dd>
               {t.trigger && (
                 <>
-                  <dt>By</dt>
+                  <dt>Automation</dt>
                   <dd>
                     {t.trigger.automation}
                     {t.trigger.event ? ` (${t.trigger.provider} ${t.trigger.event})` : ""}
                   </dd>
                 </>
               )}
-              {cost(t) !== undefined && (
-                <>
-                  <dt>Cost</dt>
-                  <dd>{money(cost(t))}</dd>
-                </>
-              )}
+              <dt>Id</dt>
+              <dd>
+                <code>{shortId(t.id)}</code>
+              </dd>
             </dl>
             {!isFinal(t.state) && (
               <div className="actions" style={{ marginBottom: 0 }}>
@@ -200,7 +359,7 @@ export function Task() {
                 </button>
               </li>
               {ordered(t.runs).map(({ run: r, depth }) => (
-                <li key={r.id} style={{ paddingLeft: `${depth * 1}rem` }}>
+                <li key={r.id} style={{ paddingLeft: `${depth}rem` }}>
                   <button type="button" className={run === r.id ? "run active" : "run"} onClick={() => setRun(r.id)}>
                     {r.worker} <StateBadge state={r.state} />
                     {r.stage && <span className="muted"> {r.stage}</span>}
@@ -212,38 +371,44 @@ export function Task() {
             </ul>
           </section>
 
-          {(session || sandbox) && (
-            <section className="panel">
-              <h2>Session</h2>
-              <dl className="facts" style={{ margin: 0 }}>
-                {session?.kind === "harness_started" && (
-                  <>
-                    <dt>Harness</dt>
-                    <dd>
-                      {session.harness}
-                      {session.model ? ` · ${session.model}` : ""}
-                    </dd>
-                    {session.session && (
-                      <>
-                        <dt>Session</dt>
-                        <dd>
-                          <code>{session.session.slice(0, 13)}</code>
-                        </dd>
-                      </>
-                    )}
-                  </>
-                )}
-                {sandbox?.kind === "sandbox_ready" && (
-                  <>
-                    <dt>Sandbox</dt>
-                    <dd>
-                      {sandbox.runner} · <code>{sandbox.image}</code>
-                    </dd>
-                  </>
-                )}
-              </dl>
-            </section>
-          )}
+          <section className="panel">
+            <h2>Session</h2>
+            <dl className="facts" style={{ margin: 0 }}>
+              {session && (
+                <>
+                  <dt>Model</dt>
+                  <dd>
+                    {session.model ?? session.harness}
+                    {session.model && <span className="muted"> · {session.harness}</span>}
+                  </dd>
+                </>
+              )}
+              {workspace && (
+                <>
+                  <dt>Workspace</dt>
+                  <dd>{workspace.repo}</dd>
+                </>
+              )}
+              {sandbox && (
+                <>
+                  <dt>Sandbox</dt>
+                  <dd>
+                    {sandbox.runner} · <code>{sandbox.image}</code>
+                  </dd>
+                </>
+              )}
+              <dt>Cost</dt>
+              <dd>{money(cost(t)) || "-"}</dd>
+              {(tokens[0] > 0 || tokens[1] > 0) && (
+                <>
+                  <dt>Tokens</dt>
+                  <dd>
+                    {tokens[0].toLocaleString()} in · {tokens[1].toLocaleString()} out
+                  </dd>
+                </>
+              )}
+            </dl>
+          </section>
         </aside>
       </div>
     </div>

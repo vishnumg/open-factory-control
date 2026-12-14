@@ -89,9 +89,9 @@ describe("transcript", () => {
 
 import { boardColumns } from "./pages/Tasks";
 import { integrationsFrom, sourceOf } from "./pages/Integrations";
-import { parsePayload } from "./pages/Automations";
+import { lastWeek, parsePayload } from "./pages/Automations";
 import { recentRejections, spentToday, waitingOnYou } from "./pages/Home";
-import { stagesReached } from "./pages/Task";
+import { Conversation, stagesReached } from "./pages/Task";
 import type { DeliveryView, RunState, TaskView } from "./api/types";
 
 function task(id: string, state: RunState, extra: Partial<TaskView> = {}): TaskView {
@@ -99,31 +99,41 @@ function task(id: string, state: RunState, extra: Partial<TaskView> = {}): TaskV
 }
 
 describe("task board", () => {
+  const now = new Date("2026-12-14T18:00:00");
+  const today = new Date("2026-12-14T12:00:00").toISOString();
+  const q = { id: "q", task: "talk", run: "r", stage: "review", gate: "approval", prompt: "?", openedAt: "" };
   const tasks = [
     task("new", "INPROGRESS", { stage: "review" }),
-    task("talk", "BLOCKED"),
+    task("talk", "BLOCKED", { stage: "review", questions: [q] }),
+    task("chat", "INPROGRESS"),
     task("mid", "INPROGRESS", { stage: "implement" }),
-    task("older", "SUCCEEDED", { stage: "handoff" }),
-    task("old", "SUCCEEDED", { runs: [{ id: "r", task: "old", worker: "w", state: "SUCCEEDED", createdAt: "", stage: "triage" }] }),
-    task("bad", "ERROR"),
+    task("broke", "ERROR", { stage: "implement", finishedAt: today }),
+    task("done", "SUCCEEDED", { stage: "handoff", finishedAt: today }),
+    task("old", "SUCCEEDED", {
+      finishedAt: "2026-12-01T10:00:00Z",
+      runs: [{ id: "r", task: "old", worker: "w", state: "SUCCEEDED", createdAt: "", stage: "triage" }],
+    }),
   ];
 
   it("puts one factory's tasks in a column per stage, oldest stages first", () => {
-    const cols = boardColumns(tasks, true);
-    expect(cols.map((c) => c.name)).toEqual(["With the foreman", "triage", "review", "implement", "handoff", "Failed", "Done"]);
-    expect(cols[0].tasks.map((t) => t.id)).toEqual(["talk"]);
-    expect(cols[3].tasks.map((t) => t.id)).toEqual(["mid"]);
-    expect(cols[1].tasks).toEqual([]);
+    const { columns, hidden } = boardColumns(tasks, true, now);
+    expect(columns.map((c) => [c.name, c.tasks.map((t) => t.id).join(",")])).toEqual([
+      ["With the foreman", "chat"],
+      ["triage", ""],
+      ["implement", "mid,broke"],
+      ["review", "new,talk"],
+      ["Ended today", "done"],
+    ]);
+    expect(hidden).toBe(1);
   });
 
-  it("uses states as columns across factories", () => {
-    const cols = boardColumns(tasks, false);
-    expect(cols.map((c) => [c.name, c.tasks.length])).toEqual([
-      ["Waiting on you", 1],
+  it("uses states as columns without a blueprint", () => {
+    const { columns } = boardColumns(tasks, false, now);
+    expect(columns.map((c) => [c.name, c.tasks.length])).toEqual([
       ["Queued", 0],
-      ["Running", 2],
-      ["Failed", 1],
-      ["Done", 2],
+      ["Working", 3],
+      ["Waiting on you", 1],
+      ["Ended today", 2],
     ]);
   });
 });
@@ -197,5 +207,40 @@ describe("automations and tasks", () => {
       "implement",
       "handoff",
     ]);
+  });
+});
+
+describe("task conversation", () => {
+  it("shows the prompt, agent messages, folded tool calls and the result", () => {
+    const base = { schema: 1, time: "2026-12-14T10:00:00Z", factory: "f", task: "t", run: "r1" };
+    const items = [
+      { ...base, seq: 1, kind: "message", text: "Looking at it" },
+      { ...base, seq: 2, kind: "tool_call", id: "x", name: "Bash", input: {} },
+      { ...base, seq: 3, kind: "tool_result", id: "x", output: "ok" },
+      { ...base, seq: 4, kind: "result", is_error: false, text: "Fixed it", cost_usd: 0.5 },
+    ] as Activity[];
+    const t = task("t", "INPROGRESS", {
+      prompt: "Fix the bug",
+      runs: [{ id: "r1", task: "t", worker: "foreman", state: "INPROGRESS", createdAt: "" }],
+    });
+    render(<Conversation task={t} items={items} />);
+    expect(screen.getByText("Fix the bug")).toBeTruthy();
+    expect(screen.getByText("Looking at it")).toBeTruthy();
+    expect(screen.getByText("Worked · 1 tool call")).toBeTruthy();
+    expect(screen.getByText("Fixed it")).toBeTruthy();
+    expect(screen.getByText(/foreman finished · \$0.50/)).toBeTruthy();
+  });
+
+  it("counts an automation's last 7 days of tasks", () => {
+    const now = Date.parse("2026-12-14T18:00:00Z");
+    const by = (id: string, state: RunState, at: string) =>
+      task(id, state, { factory: "f", createdAt: at, trigger: { automation: "nightly" } });
+    const got = lastWeek(
+      [by("a", "SUCCEEDED", "2026-12-14T03:00:00Z"), by("b", "FAILED", "2026-12-12T03:00:00Z"), by("c", "SUCCEEDED", "2026-11-01T03:00:00Z")],
+      "f",
+      "nightly",
+      now,
+    );
+    expect(got).toEqual({ runs: 2, done: 1, last: "2026-12-14T03:00:00Z" });
   });
 });

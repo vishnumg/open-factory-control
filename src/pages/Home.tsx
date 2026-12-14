@@ -1,14 +1,26 @@
-// The Inbox: what needs you (open gates and decisions), failures you have not
-// dismissed, and what is running. A strip at the top links to anything in
-// ofrd itself that needs a look; each thing there has its own home screen.
+// Home: what needs you first (gates and decisions, answered in place), then
+// what is running, what failed, what just finished, and how ofrd is. Each
+// thing here has its own home screen; Home links there.
 
 import { useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { useClient } from "../connection";
-import type { DeliveryView, TaskView } from "../api/types";
+import { isFinal, type DeliveryView, type TaskView } from "../api/types";
 import { QuestionCard } from "../components/AnswerForm";
-import { Ago, Empty, ErrorText, StateBadge, TaskLink, cost, firstLine, money, targetText } from "../components/bits";
+import {
+  Ago,
+  Empty,
+  ErrorText,
+  StateBadge,
+  cost,
+  isToday,
+  money,
+  openQuestions,
+  startedBy,
+  title,
+  where,
+} from "../components/bits";
 
 const POLL = 3000;
 const DISMISSED_KEY = "ofr-control.dismissed";
@@ -31,9 +43,11 @@ export function waitingOnYou(blocked: TaskView[]): TaskView[] {
 export function spentToday(tasks: TaskView[], now = new Date()): number {
   const midnight = new Date(now);
   midnight.setHours(0, 0, 0, 0);
-  return tasks
-    .filter((t) => Date.parse(t.createdAt) >= midnight.getTime())
-    .reduce((sum, t) => sum + (cost(t) ?? 0), 0);
+  return spentSince(tasks, midnight.getTime());
+}
+
+export function spentSince(tasks: TaskView[], since: number): number {
+  return tasks.filter((t) => Date.parse(t.createdAt) >= since).reduce((sum, t) => sum + (cost(t) ?? 0), 0);
 }
 
 /** Deliveries ofrd turned away in the last day. */
@@ -41,28 +55,17 @@ export function recentRejections(deliveries: DeliveryView[], now = Date.now()): 
   return deliveries.filter((d) => d.outcome === "rejected" && now - Date.parse(d.receivedAt) < DAY);
 }
 
-function TaskSummary({ t }: { t: TaskView }) {
-  return (
-    <div className="task-summary">
-      <TaskLink id={t.id}>
-        <strong>{firstLine(t.prompt)}</strong>
-      </TaskLink>
-      <div className="muted" style={{ fontSize: 13 }}>
-        <StateBadge state={t.state} /> {t.factory} · {targetText(t.target)}
-        {t.stageDisplay || t.stage ? <> · at {t.stageDisplay ?? t.stage}</> : null} · <Ago time={t.createdAt} />
-      </div>
-    </div>
-  );
+function plural(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+function meta(t: TaskView): string {
+  return [t.factory, where(t), startedBy(t)].join(" · ");
 }
 
 function SystemStrip() {
   const client = useClient();
   const version = useQuery({ queryKey: ["version"], queryFn: () => client.version() });
-  const recent = useQuery({
-    queryKey: ["tasks", "recent"],
-    queryFn: () => client.tasks({ limit: 200 }),
-    refetchInterval: 15_000,
-  });
   const factories = useQuery({ queryKey: ["factories"], queryFn: () => client.factories() });
   const deliveries = useQueries({
     queries: (factories.data ?? []).map((f) => ({
@@ -73,15 +76,16 @@ function SystemStrip() {
   });
   const rejected = recentRejections(deliveries.flatMap((d) => d.data ?? []));
   return (
-    <section aria-label="ofrd" className="strip">
-      <span>
-        {version.data ? `ofrd ${version.data.version} · API ${version.data.api} · spec ${version.data.specVersion}` : "ofrd"}
-      </span>
-      {recent.data && <Link to="/tasks?view=list&show=all">Spend today {money(spentToday(recent.data))}</Link>}
-      {factories.data && <Link to="/factories">{factories.data.length} factories</Link>}
+    <section aria-label="System" className="strip">
+      <strong>System</strong>
+      <Link to="/settings">
+        {version.data ? `ofrd ${version.data.version} · API ${version.data.api} · spec ${version.data.specVersion}` : "ofrd not answering"}
+      </Link>
+      {factories.data && <Link to="/factories">{plural(factories.data.length, "factory", "factories")}</Link>}
       {rejected.length > 0 && (
         <Link to="/automations" className="warn">
-          {rejected.length} webhook {rejected.length === 1 ? "delivery" : "deliveries"} rejected today
+          {rejected[0].factory} {rejected[0].source}: {rejected[0].status} {rejected[0].note ?? ""}
+          {rejected.length > 1 && ` (+${rejected.length - 1} more today)`}
         </Link>
       )}
     </section>
@@ -105,6 +109,11 @@ export function Home() {
     queryFn: () => client.tasks({ states: ["QUEUED", "INPROGRESS"], limit: 50 }),
     refetchInterval: POLL,
   });
+  const recent = useQuery({
+    queryKey: ["tasks", "recent"],
+    queryFn: () => client.tasks({ limit: 200 }),
+    refetchInterval: 15_000,
+  });
   const [dismissed, setDismissed] = useState(loadDismissed);
   const dismiss = (id: string) => {
     const next = new Set(dismissed).add(id);
@@ -114,31 +123,94 @@ export function Home() {
   };
 
   const waiting = waitingOnYou(blocked.data ?? []);
+  const questions = waiting.flatMap(openQuestions);
+  const gates = questions.filter((q) => q.gate).length;
   const failures = (failed.data ?? []).filter((t) => !dismissed.has(t.id));
+  const live = running.data ?? [];
+  const queued = live.filter((t) => t.state === "QUEUED").length;
+  const all = recent.data ?? [];
+  const endedToday = all.filter((t) => isFinal(t.state) && isToday(t.finishedAt));
+  const count = (s: string) => endedToday.filter((t) => t.state === s).length;
+  const results = all.filter((t) => t.state === "SUCCEEDED" || t.state === "CANCELLED").slice(0, 6);
 
   return (
     <div className="page">
       <div className="page-head">
         <div>
-          <h1>Inbox</h1>
-          <p>Answer gates and decisions here, or open a task to talk it through.</p>
+          <h1>Home</h1>
+          <p>What needs you first, then everything ofrd is doing.</p>
         </div>
       </div>
-      <SystemStrip />
+
+      <div className="tiles">
+        <Link to="/tasks?view=list&show=blocked" className="tile">
+          <span className="key">Waiting on you</span>
+          <span className="val need">{waiting.length}</span>
+          <span className="sub">
+            {plural(gates, "gate")} · {plural(questions.length - gates, "decision")}
+          </span>
+        </Link>
+        <Link to="/tasks?view=list" className="tile">
+          <span className="key">Running</span>
+          <span className="val run">{live.length - queued}</span>
+          <span className="sub">
+            {plural(live.reduce((n, t) => n + t.runs.filter((r) => r.state === "INPROGRESS").length, 0), "run")} ·{" "}
+            {queued} queued
+          </span>
+        </Link>
+        <Link to="/tasks?view=list&show=all" className="tile">
+          <span className="key">Finished today</span>
+          <span className="val">{endedToday.length}</span>
+          <span className="sub">
+            {count("SUCCEEDED")} done · {count("FAILED") + count("ERROR")} failed · {count("CANCELLED")} cancelled
+          </span>
+        </Link>
+        <div className="tile">
+          <span className="key">Spend today</span>
+          <span className="val">{money(spentToday(all))}</span>
+          <span className="sub">{money(spentSince(all, Date.now() - 7 * DAY))} in 7 days</span>
+        </div>
+      </div>
 
       <h2 className="k need">Waiting on you</h2>
       <ErrorText error={blocked.error} />
       {blocked.isSuccess && waiting.length === 0 && <Empty>Nothing is waiting on you.</Empty>}
       {waiting.map((t) => (
         <section key={t.id} className="card waiting">
-          <TaskSummary t={t} />
-          {t.questions
-            ?.filter((q) => q.answer === undefined)
-            .map((q) => (
-              <QuestionCard key={q.id} question={q} task={t.id} />
-            ))}
+          <div className="card-meta">
+            {openQuestions(t)[0]?.gate ? "Gate" : "Decision"} · {meta(t)} · <Ago time={openQuestions(t)[0]?.openedAt ?? t.createdAt} />
+          </div>
+          <Link to={`/tasks/${t.id}`} className="card-title">
+            {title(t)}
+          </Link>
+          {openQuestions(t).map((q) => (
+            <QuestionCard key={q.id} question={q} task={t.id} />
+          ))}
         </section>
       ))}
+
+      {live.length > 0 && (
+        <>
+          <h2 className="k">Running now</h2>
+          <div className="grid2">
+            {live.map((t) => (
+              <Link key={t.id} to={`/tasks/${t.id}`} className="card">
+                <div className="head-row">
+                  <span className="card-title">{title(t, 60)}</span>
+                  <span className="muted">
+                    <Ago time={t.createdAt} />
+                  </span>
+                </div>
+                <span className="card-meta">{meta(t)}</span>
+                <span>
+                  <StateBadge state={t.state} />
+                </span>
+              </Link>
+            ))}
+          </div>
+        </>
+      )}
+      <ErrorText error={running.error} />
 
       {failures.length > 0 && (
         <>
@@ -147,11 +219,23 @@ export function Home() {
             const reason = t.runs.find((r) => r.reason)?.reason;
             return (
               <section key={t.id} className="card">
-                <TaskSummary t={t} />
-                {reason && <p className="reason">{reason}</p>}
-                <button type="button" className="secondary" onClick={() => dismiss(t.id)}>
-                  Dismiss
-                </button>
+                <div className="row">
+                  <StateBadge state={t.state} />
+                  <Link to={`/tasks/${t.id}`} className="card-title">
+                    {title(t)}
+                  </Link>
+                </div>
+                <div className="card-meta">
+                  {meta(t)}
+                  {reason && <> · {reason}</>} · <Ago time={t.finishedAt ?? t.createdAt} />
+                  {cost(t) !== undefined && <> · {money(cost(t))}</>}
+                </div>
+                <div className="row">
+                  <Link to={`/tasks/${t.id}`}>Open</Link>
+                  <button type="button" className="secondary" onClick={() => dismiss(t.id)}>
+                    Dismiss
+                  </button>
+                </div>
               </section>
             );
           })}
@@ -159,14 +243,37 @@ export function Home() {
       )}
       <ErrorText error={failed.error} />
 
-      <h2 className="k">Running</h2>
-      <ErrorText error={running.error} />
-      {running.isSuccess && running.data.length === 0 && <Empty>Nothing is running.</Empty>}
-      {running.data?.map((t) => (
-        <section key={t.id} className="card">
-          <TaskSummary t={t} />
-        </section>
-      ))}
+      {results.length > 0 && (
+        <>
+          <div className="head-row">
+            <h2 className="k">Recent results</h2>
+            <Link to="/tasks?view=list&show=complete">All tasks</Link>
+          </div>
+          <div className="table-box">
+            <table>
+              <tbody>
+                {results.map((t) => (
+                  <tr key={t.id}>
+                    <td>
+                      <StateBadge state={t.state} />
+                    </td>
+                    <td className="prompt-cell">
+                      <Link to={`/tasks/${t.id}`}>{title(t, 70)}</Link>
+                    </td>
+                    <td className="muted">{startedBy(t)}</td>
+                    <td>{money(cost(t))}</td>
+                    <td className="muted">
+                      <Ago time={t.finishedAt ?? t.createdAt} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+
+      <SystemStrip />
     </div>
   );
 }

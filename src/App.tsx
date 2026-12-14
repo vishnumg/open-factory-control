@@ -56,17 +56,17 @@ function Sidebar() {
       </Link>
       <div className="group">Work</div>
       <Item to="/" end count={count}>
-        Inbox
+        Home
       </Item>
       <Item to="/tasks">Tasks</Item>
-      <div className="group">Factories</div>
+      <div className="group">Configure</div>
       <Item to="/factories">Factories</Item>
       <Item to="/automations">Automations</Item>
       <Item to="/integrations">Integrations</Item>
-      <div className="group">ofrd</div>
-      <Item to="/runners">Runners</Item>
-      <Item to="/secrets">Secrets</Item>
       <Item to="/evaluation">Evaluation</Item>
+      <div className="group">System</div>
+      <Item to="/sandboxes">Sandboxes</Item>
+      <Item to="/secrets">Secrets</Item>
       <Item to="/activity">Activity</Item>
       <Item to="/settings">Settings</Item>
       <div className="grow" />
@@ -123,7 +123,8 @@ export function App() {
           <Route path="/factories/:name" element={<Factory />} />
           <Route path="/automations" element={<Automations />} />
           <Route path="/integrations" element={<Integrations />} />
-          <Route path="/runners" element={<Runners />} />
+          <Route path="/sandboxes" element={<Runners />} />
+          <Route path="/runners" element={<Navigate to="/sandboxes" replace />} />
           <Route path="/secrets" element={<Secrets />} />
           <Route path="/evaluation" element={<Evaluation />} />
           <Route path="/activity" element={<ActivityPage />} />
