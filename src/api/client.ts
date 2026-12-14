@@ -12,10 +12,15 @@ import type {
   AutomationView,
   DeliveryView,
   ErrorBody,
+  FactoryChanges,
+  FactoryConfig,
+  FactoryFileContent,
+  FactoryFileView,
   FactoryView,
   FireAutomation,
   QuestionView,
   RunState,
+  SecretStatus,
   SubmitTask,
   TaskView,
   VersionView,
@@ -100,6 +105,37 @@ export class Client {
 
   factory(name: string): Promise<FactoryView> {
     return this.call("GET", `/v1/factories/${seg(name)}`);
+  }
+
+  /** Write the starter factory into an empty or missing directory, and add it. */
+  newFactory(path: string, name: string): Promise<FactoryView> {
+    return this.call("POST", "/v1/factories", { path, init: { name } });
+  }
+
+  /** Stop hosting a factory; its files stay. */
+  removeFactory(name: string): Promise<FactoryView> {
+    return this.call("DELETE", `/v1/factories/${seg(name)}`);
+  }
+
+  factoryFiles(name: string): Promise<FactoryFileView[]> {
+    return this.call("GET", `/v1/factories/${seg(name)}/files`);
+  }
+
+  factoryFile(name: string, path: string): Promise<FactoryFileContent> {
+    return this.call("GET", `/v1/factories/${seg(name)}/files/${path.split("/").map(seg).join("/")}`);
+  }
+
+  /** Write and delete files together, only if the factory as changed is valid. */
+  changeFactory(name: string, changes: FactoryChanges): Promise<FactoryView> {
+    return this.call("POST", `/v1/factories/${seg(name)}/changes`, changes);
+  }
+
+  factorySecrets(name: string): Promise<SecretStatus[]> {
+    return this.call("GET", `/v1/factories/${seg(name)}/secrets`);
+  }
+
+  factoryConfig(name: string): Promise<FactoryConfig> {
+    return this.call("GET", `/v1/factories/${seg(name)}/config`);
   }
 
   submit(factory: string, req: SubmitTask): Promise<TaskView> {

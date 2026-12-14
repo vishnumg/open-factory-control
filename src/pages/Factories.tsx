@@ -3,10 +3,13 @@
 
 import { useState } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
 import { useClient } from "../connection";
-import { isFinal, type AutomationView } from "../api/types";
+import { isFinal, type AutomationView, type RunSpecView } from "../api/types";
 import { Ago, Empty, ErrorText, money } from "../components/bits";
+import { Blueprint, type BlueprintDef } from "../components/Blueprint";
+import { useConfig, useSecrets } from "../factoryData";
+import { integrations as integrationsOf } from "../edit";
 import { spentSince, spentToday } from "./Home";
 
 const q = encodeURIComponent;
@@ -50,7 +53,10 @@ export function Factories() {
       <div className="page-head">
         <div>
           <h1>Factories</h1>
-          <p>Factories are directories you edit. ofrd keeps a copy from when you add them; reload after you change the files.</p>
+          <p>
+            Factories are directories on ofrd's machine. Edit them here (each factory's Files, Automations and
+            Integrations) or in your editor; after an edit in your editor, Reload.
+          </p>
         </div>
       </div>
       <ErrorText error={factories.error} />
@@ -109,8 +115,10 @@ export function Factories() {
       )}
       <ErrorText error={reload.error} />
 
-      <section className="card" style={{ marginTop: 24 }}>
-        <h2 style={{ margin: "0 0 10px", fontSize: 15 }}>Add a factory</h2>
+      <div className="grid2" style={{ marginTop: 24 }}>
+      <NewFactory />
+      <section className="card">
+        <h2 style={{ margin: "0 0 10px", fontSize: 15 }}>Add an existing factory</h2>
         <form
           className="row"
           onSubmit={(e) => {
@@ -129,12 +137,118 @@ export function Factories() {
           </button>
         </form>
         <p className="hint" style={{ marginBottom: 0 }}>
-          Add checks the factory first; if ofrd refuses it, the problems show here. New here? <code>ofr init</code> writes a
-          starter factory.
+          Add checks the factory first; if ofrd refuses it, the problems show here.
         </p>
         <ErrorText error={add.error} />
       </section>
+      </div>
     </div>
+  );
+}
+
+/** Name and directory: ofrd writes the starter factory (`ofr init`'s files) there and adds it. */
+function NewFactory() {
+  const client = useClient();
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const [name, setName] = useState("");
+  const [dir, setDir] = useState("");
+  const create = useMutation({
+    mutationFn: () => client.newFactory(dir.trim(), name.trim()),
+    onSuccess: async (f) => {
+      await qc.invalidateQueries({ queryKey: ["factories"] });
+      navigate(`/factories/${q(f.name)}`);
+    },
+  });
+  return (
+    <section className="card">
+      <h2 style={{ margin: "0 0 10px", fontSize: 15 }}>New factory</h2>
+      <form
+        className="stack"
+        onSubmit={(e) => {
+          e.preventDefault();
+          create.mutate();
+        }}
+      >
+        <label>
+          Name
+          <input placeholder="support" value={name} onChange={(e) => setName(e.target.value)} />
+        </label>
+        <label>
+          Directory on ofrd's machine
+          <input placeholder="/home/you/factories/support" value={dir} onChange={(e) => setDir(e.target.value)} />
+        </label>
+        <div>
+          <button type="submit" disabled={create.isPending || !name.trim() || !dir.trim()}>
+            Create
+          </button>
+        </div>
+      </form>
+      <p className="hint" style={{ marginBottom: 0 }}>
+        ofrd writes the starter factory (a foreman, a worker, a runner and a small blueprint) into the directory, which
+        must be empty or not exist yet, and adds it.
+      </p>
+      <ErrorText error={create.error} />
+    </section>
+  );
+}
+
+/** One worker's effective settings, as `ofr config` resolves them. */
+function settingsOf(spec: RunSpecView | undefined): { key: string; value: string; from?: string }[] {
+  if (!spec) return [];
+  const o = spec.origins ?? {};
+  const repos = (spec.repositories ?? []).map((r) => `${r.owner}/${r.name}`);
+  const net = spec.networkPolicy;
+  return [
+    { key: "Model", value: [spec.harness?.type, spec.harness?.model].filter(Boolean).join(" · ") || "default", from: o["harness.model"] ?? o["harness.type"] },
+    { key: "Runner", value: spec.runner?.name ?? "ofrd's default image", from: o.runner },
+    { key: "Secrets", value: (spec.secrets ?? []).join(", ") || "none", from: o.secrets },
+    { key: "Repositories", value: repos.join(", ") || "none", from: o["repositories.0"] },
+    {
+      key: "Network",
+      value: net ? `allow ${(net.allowedHosts ?? []).join(", ") || "nothing"}${net.deniedHosts?.length ? `; deny ${net.deniedHosts.join(", ")}` : ""}` : "open",
+      from: o.networkPolicy,
+    },
+    { key: "MCP servers", value: Object.keys(spec.mcpServers ?? {}).join(", ") || "none", from: o.mcpServers },
+    { key: "Skills", value: (spec.skills ?? []).join(", ") || "none" },
+  ];
+}
+
+function RemoveFactory({ name }: { name: string }) {
+  const client = useClient();
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const [asking, setAsking] = useState(false);
+  const remove = useMutation({
+    mutationFn: () => client.removeFactory(name),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ["factories"] });
+      navigate("/factories");
+    },
+  });
+  return (
+    <section className="card" style={{ marginTop: 24 }}>
+      <h2 style={{ margin: "0 0 6px", fontSize: 15 }}>Remove factory</h2>
+      <p className="hint" style={{ marginTop: 0 }}>
+        ofrd stops hosting it: no new tasks, schedules or webhooks. Its files and past tasks stay. Refused while any of its
+        tasks is open.
+      </p>
+      {asking ? (
+        <div className="row">
+          <button type="button" className="danger" disabled={remove.isPending} onClick={() => remove.mutate()}>
+            Remove {name}
+          </button>
+          <button type="button" className="secondary" onClick={() => setAsking(false)}>
+            Keep it
+          </button>
+        </div>
+      ) : (
+        <button type="button" className="secondary" onClick={() => setAsking(true)}>
+          Remove…
+        </button>
+      )}
+      <ErrorText error={remove.error} />
+    </section>
   );
 }
 
@@ -158,7 +272,13 @@ export function Factory() {
   const rejected = deliveries.data?.filter((d) => d.outcome === "rejected").length ?? 0;
   const week = (tasks.data ?? []).filter((t) => Date.now() - Date.parse(t.createdAt) < 7 * DAY);
   const active = (tasks.data ?? []).filter((t) => !isFinal(t.state)).length;
-  const integrations = integrationNames(automations.data ?? []);
+  const config = useConfig(name);
+  const secrets = useSecrets(name);
+  const missing = (secrets.data ?? []).filter((x) => !x.set).length;
+  const declared = integrationsOf(config.data?.manifest);
+  const integrations = [...new Set([...declared.map((d) => PROVIDER_NAMES[d] ?? d), ...integrationNames(automations.data ?? []).split(", ").filter(Boolean)])].join(", ");
+  const blueprint = config.data?.manifest.blueprint as BlueprintDef | undefined;
+  const [openWorker, setOpenWorker] = useState<string>();
 
   return (
     <div className="page">
@@ -181,6 +301,9 @@ export function Factory() {
               <button type="button" className="secondary" disabled={reload.isPending} onClick={() => reload.mutate(f.path)}>
                 {reload.isSuccess ? "Reloaded" : "Reload"}
               </button>
+              <Link to={`/factories/${q(f.name)}/files`} className="new-link secondary-link">
+                Files
+              </Link>
               <Link to={`/new?factory=${q(f.name)}`} className="new-link">
                 New task here
               </Link>
@@ -205,12 +328,15 @@ export function Factory() {
           </div>
 
           <h2 className="k">Blueprint</h2>
+          <ErrorText error={config.error} />
           {f.hasBlueprint ? (
-            <p>
-              Driven by {f.foreman}.{" "}
-              <Link to={`/tasks?factory=${q(f.name)}`}>See where its tasks are on the board</Link>. The stage diagram shows
-              here once ofrd serves the factory's configuration.
-            </p>
+            <>
+              {blueprint && <Blueprint def={blueprint} />}
+              <p className="hint">
+                <Link to={`/tasks?factory=${q(f.name)}`}>See where its tasks are on the board</Link> ·{" "}
+                <Link to={`/factories/${q(f.name)}/files?path=factory.yaml`}>Edit in factory.yaml</Link>
+              </p>
+            </>
           ) : (
             <p className="muted">None: the foreman, {f.foreman}, leads every task.</p>
           )}
@@ -236,6 +362,15 @@ export function Factory() {
                     <Link to="/integrations">Open in Integrations</Link>
                   </td>
                 </tr>
+                <tr>
+                  <td>
+                    <b>Secrets</b> · {secrets.data ? `${secrets.data.length} declared` : "–"}
+                    {missing > 0 && <span className="error"> · {missing} missing in ofrd</span>}
+                  </td>
+                  <td style={{ textAlign: "right" }}>
+                    <Link to={`/secrets?factory=${q(f.name)}`}>Open in Secrets</Link>
+                  </td>
+                </tr>
               </tbody>
             </table>
           </div>
@@ -244,24 +379,55 @@ export function Factory() {
           <div className="table-box">
             <table>
               <tbody>
-                {f.workers.map((w) => (
-                  <tr key={w}>
-                    <td>
-                      <b>{w}</b> {w === f.foreman && <span className="badge">foreman</span>}
-                    </td>
-                    <td style={{ textAlign: "right" }}>
-                      <Link to={`/new?factory=${q(f.name)}&worker=${q(w)}`}>Start a task</Link>
-                    </td>
-                  </tr>
-                ))}
+                {f.workers.map((w) => {
+                  const spec = config.data?.resolved.workers[w];
+                  const open = openWorker === w;
+                  return (
+                    <tr key={w}>
+                      <td>
+                        <button type="button" className="link" aria-expanded={open} onClick={() => setOpenWorker(open ? undefined : w)}>
+                          <b>{w}</b>
+                        </button>{" "}
+                        {w === f.foreman && <span className="badge">foreman</span>}
+                        <span className="muted" style={{ fontSize: 12 }}>
+                          {" "}
+                          {[spec?.harness?.model, spec?.runner?.name].filter(Boolean).join(" · ")}
+                        </span>
+                        {open && (
+                          <dl className="facts" style={{ marginTop: 8 }}>
+                            {settingsOf(spec).map((row) => (
+                              <div key={row.key} style={{ display: "contents" }}>
+                                <dt>{row.key}</dt>
+                                <dd>
+                                  {row.value}
+                                  {row.from && (
+                                    <span className="muted" style={{ fontSize: 12 }}>
+                                      {" "}
+                                      from <code>{row.from}</code>
+                                    </span>
+                                  )}
+                                </dd>
+                              </div>
+                            ))}
+                          </dl>
+                        )}
+                      </td>
+                      <td style={{ textAlign: "right", verticalAlign: "top" }}>
+                        <Link to={`/factories/${q(f.name)}/files?path=${q(spec?.origins?.worker ?? `workers/${w}/worker.md`)}`}>Edit</Link>
+                        {" · "}
+                        <Link to={`/new?factory=${q(f.name)}&worker=${q(w)}`}>Start a task</Link>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
           <p className="hint">
-            Each worker's effective settings (harness, runner, secrets, repositories, network policy, MCP servers, and the
-            file that set each) show here once ofrd serves the factory's configuration. Until then, run{" "}
-            <code>ofr config</code> in the factory's directory.
+            Open a worker for its effective settings and the file that set each. To add one, create{" "}
+            <code>workers/&lt;name&gt;/worker.md</code> in <Link to={`/factories/${q(f.name)}/files`}>Files</Link>.
           </p>
+          <RemoveFactory name={f.name} />
         </>
       )}
     </div>

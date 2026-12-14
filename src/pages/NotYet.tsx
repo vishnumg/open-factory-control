@@ -2,7 +2,6 @@
 // today. Each says what it will show and what ofrd has to add for it.
 
 import type { ReactNode } from "react";
-import { Link } from "react-router";
 
 function NotYet({ title, about, shows, needs }: { title: string; about: string; shows: ReactNode; needs: string[] }) {
   return (
@@ -42,22 +41,6 @@ export function Runners() {
         </>
       }
       needs={["GET /v1/sandboxes", "DELETE /v1/sandboxes/{id}", "GET /v1/factories/{f}/config (runners)"]}
-    />
-  );
-}
-
-export function Secrets() {
-  return (
-    <NotYet
-      title="Secrets"
-      about="Factories declare secret names; ofrd supplies the values from its store. The control centre never shows or sends a value."
-      shows={
-        <>
-          It will show the store (ofrd's environment variables today), and each declared name per factory, who uses it and whether it resolves.
-          See <Link to="/integrations">Integrations</Link> for the addresses to paste.
-        </>
-      }
-      needs={["GET /v1/factories/{f}/secrets (names and set/missing only)"]}
     />
   );
 }

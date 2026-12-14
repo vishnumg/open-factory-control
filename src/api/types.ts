@@ -198,3 +198,67 @@ export type Activity = {
   task: string;
   run?: string;
 } & ActivityKind;
+
+// Changing factories (ofr full control).
+
+export interface FactoryFileView {
+  path: string;
+  size: number;
+  /** Hex SHA-256: the `base` of a later change. */
+  sha256: string;
+}
+
+export interface FactoryFileContent {
+  path: string;
+  content: string;
+  sha256: string;
+}
+
+export interface FileWrite {
+  path: string;
+  content: string;
+  /** The file's sha256 as read; absent for a new file. */
+  base?: string;
+}
+
+export interface FileDelete {
+  path: string;
+  base: string;
+}
+
+export interface FactoryChanges {
+  writes?: FileWrite[];
+  deletes?: FileDelete[];
+  by?: string;
+}
+
+export interface SecretStatus {
+  name: string;
+  set: boolean;
+}
+
+/** One run spec as `ofr config` resolves it. */
+export interface RunSpecView {
+  worker: string;
+  workerRole?: string;
+  harness?: { type?: string; model?: string; reasoningLevel?: string };
+  runner?: { name?: string; description?: string; platform?: { linux?: { dockerImage?: string } } } | null;
+  secrets?: string[];
+  mcpServers?: Record<string, unknown>;
+  repositories?: { owner: string; name: string; codeForge?: string }[];
+  networkPolicy?: { allowedHosts?: string[]; deniedHosts?: string[] } | null;
+  skills?: string[];
+  prompt?: string;
+  origins?: Record<string, string>;
+}
+
+export interface FactoryConfig {
+  /** factory.yaml as parsed. */
+  manifest: Record<string, unknown>;
+  resolved: {
+    name: string;
+    workers: Record<string, RunSpecView>;
+    stages: Record<string, RunSpecView>;
+    automations?: Record<string, RunSpecView>;
+  };
+}
