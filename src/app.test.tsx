@@ -86,3 +86,116 @@ describe("transcript", () => {
     expect(screen.getByText("task recovered")).toBeTruthy();
   });
 });
+
+import { boardColumns } from "./pages/Tasks";
+import { integrationsFrom, sourceOf } from "./pages/Integrations";
+import { parsePayload } from "./pages/Automations";
+import { recentRejections, spentToday, waitingOnYou } from "./pages/Home";
+import { stagesReached } from "./pages/Task";
+import type { DeliveryView, RunState, TaskView } from "./api/types";
+
+function task(id: string, state: RunState, extra: Partial<TaskView> = {}): TaskView {
+  return { id, factory: "f", target: {}, prompt: id, state, createdAt: "2026-12-14T10:00:00Z", runs: [], ...extra };
+}
+
+describe("task board", () => {
+  const tasks = [
+    task("new", "INPROGRESS", { stage: "review" }),
+    task("talk", "BLOCKED"),
+    task("mid", "INPROGRESS", { stage: "implement" }),
+    task("older", "SUCCEEDED", { stage: "handoff" }),
+    task("old", "SUCCEEDED", { runs: [{ id: "r", task: "old", worker: "w", state: "SUCCEEDED", createdAt: "", stage: "triage" }] }),
+    task("bad", "ERROR"),
+  ];
+
+  it("puts one factory's tasks in a column per stage, oldest stages first", () => {
+    const cols = boardColumns(tasks, true);
+    expect(cols.map((c) => c.name)).toEqual(["With the foreman", "triage", "review", "implement", "handoff", "Failed", "Done"]);
+    expect(cols[0].tasks.map((t) => t.id)).toEqual(["talk"]);
+    expect(cols[3].tasks.map((t) => t.id)).toEqual(["mid"]);
+    expect(cols[1].tasks).toEqual([]);
+  });
+
+  it("uses states as columns across factories", () => {
+    const cols = boardColumns(tasks, false);
+    expect(cols.map((c) => [c.name, c.tasks.length])).toEqual([
+      ["Waiting on you", 1],
+      ["Queued", 0],
+      ["Running", 2],
+      ["Failed", 1],
+      ["Done", 2],
+    ]);
+  });
+});
+
+describe("inbox", () => {
+  it("counts only blocked tasks with an unanswered question", () => {
+    const q = { id: "q", task: "a", run: "r", stage: "s", prompt: "?", openedAt: "" };
+    const got = waitingOnYou([
+      task("a", "BLOCKED", { questions: [q] }),
+      task("b", "BLOCKED", { questions: [{ ...q, answer: "yes" }] }),
+    ]);
+    expect(got.map((t) => t.id)).toEqual(["a"]);
+  });
+
+  it("adds up today's spend and finds today's rejections", () => {
+    const now = new Date("2026-12-14T18:00:00");
+    const run = (c: number) => ({ id: "r", task: "", worker: "w", state: "SUCCEEDED" as RunState, createdAt: "", costUsd: c });
+    const today = task("t", "SUCCEEDED", { createdAt: new Date("2026-12-14T09:00:00").toISOString(), runs: [run(1.5), run(0.25)] });
+    const before = task("y", "SUCCEEDED", { createdAt: new Date("2026-12-13T09:00:00").toISOString(), runs: [run(9)] });
+    expect(spentToday([today, before], now)).toBeCloseTo(1.75);
+    const d = (outcome: DeliveryView["outcome"], at: string) =>
+      ({ id: at, factory: "f", source: "webhooks/ci", receivedAt: at, key: "k", outcome, status: 401 }) as DeliveryView;
+    const nowMs = Date.parse("2026-12-14T18:00:00Z");
+    expect(recentRejections([d("rejected", "2026-12-14T10:00:00Z"), d("rejected", "2026-12-12T10:00:00Z"), d("accepted", "2026-12-14T11:00:00Z")], nowMs)).toHaveLength(1);
+  });
+});
+
+describe("integrations", () => {
+  it("reads the source from an ingress path", () => {
+    expect(sourceOf("/hooks/ofr-dev/webhooks/ci-alerts")).toBe("webhooks/ci-alerts");
+    expect(sourceOf("/hooks/ofr-dev/integrations/slack")).toBe("integrations/slack");
+  });
+
+  it("groups event triggers by where they come from, with the last delivery", () => {
+    const got = integrationsFrom([
+      {
+        name: "ofr-dev",
+        automations: [
+          { name: "nightly", enabled: true, target: {}, triggers: [{ provider: "schedule", event: "cron_fired", cron: "0 3 * * *" }] },
+          { name: "mention", enabled: true, target: {}, triggers: [{ provider: "slack", event: "app_mention", path: "/hooks/ofr-dev/integrations/slack" }] },
+          { name: "dm", enabled: true, target: {}, triggers: [{ provider: "slack", event: "message_im", path: "/hooks/ofr-dev/integrations/slack" }] },
+          { name: "ci", enabled: true, target: {}, triggers: [{ provider: "webhook", event: "received", path: "/hooks/ofr-dev/webhooks/ci", url: "https://x/hooks/ofr-dev/webhooks/ci" }] },
+        ],
+        deliveries: [
+          { id: "1", factory: "ofr-dev", source: "webhooks/ci", receivedAt: "2026-12-14T10:00:00Z", key: "k", outcome: "rejected", status: 401 },
+        ],
+      },
+    ]);
+    const slack = got.find((i) => i.key === "slack")!;
+    expect(slack.endpoints).toHaveLength(1);
+    expect(slack.endpoints[0].events).toEqual(["app_mention", "message_im"]);
+    expect(slack.endpoints[0].last).toBeUndefined();
+    const hooks = got.find((i) => i.key === "webhooks")!;
+    expect(hooks.endpoints[0].url).toBe("https://x/hooks/ofr-dev/webhooks/ci");
+    expect(hooks.endpoints[0].last?.status).toBe(401);
+    expect(got.find((i) => i.key === "github")!.endpoints).toEqual([]);
+  });
+});
+
+describe("automations and tasks", () => {
+  it("takes an empty payload or JSON", () => {
+    expect(parsePayload("  ")).toEqual({});
+    expect(parsePayload('{"a":1}')).toEqual({ payload: { a: 1 } });
+    expect(parsePayload("{nope")).toMatch(/not JSON/);
+  });
+
+  it("lists the stages a task reached, once each", () => {
+    const r = (at: string, stage?: string) => ({ id: "r", task: "", worker: "w", state: "SUCCEEDED" as RunState, createdAt: at, stage });
+    expect(stagesReached([r("4", "handoff"), r("1", "triage"), r("2"), r("3", "implement"), r("5", "triage")])).toEqual([
+      "triage",
+      "implement",
+      "handoff",
+    ]);
+  });
+});

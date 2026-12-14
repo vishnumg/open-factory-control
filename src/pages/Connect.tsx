@@ -5,7 +5,7 @@ import { Client } from "../api/client";
 import { useConnection } from "../connection";
 import { ErrorText } from "../components/bits";
 
-export function Connect() {
+export function Connect({ embedded = false }: { embedded?: boolean }) {
   const { settings, save } = useConnection();
   const [host, setHost] = useState(settings?.host ?? "");
   const [token, setToken] = useState(settings?.token ?? "");
@@ -14,8 +14,8 @@ export function Connect() {
   const [checking, setChecking] = useState(false);
 
   return (
-    <div className="page narrow">
-      <h1>Connect to ofrd</h1>
+    <div>
+      {embedded ? <h2 style={{ margin: "0 0 8px", fontSize: 15 }}>Connection</h2> : <h1>Connect to ofrd</h1>}
       <p className="muted">
         Point the control centre at ofrd's TCP listener (<code>api_listen</code> in <code>ofrd.toml</code>), with this
         page's origin in <code>api_cors_origins</code>. Leave the address empty to use this page's own origin, as the
@@ -52,7 +52,7 @@ export function Connect() {
         </label>
         <ErrorText error={error} />
         <button type="submit" disabled={checking}>
-          {checking ? "Checking…" : "Connect"}
+          {checking ? "Checking…" : embedded ? "Save and test" : "Connect"}
         </button>
       </form>
       <p className="muted">The address and token stay in this browser's local storage until you disconnect.</p>
