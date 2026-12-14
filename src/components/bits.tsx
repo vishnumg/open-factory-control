@@ -72,3 +72,33 @@ export function TaskLink({ id, children }: { id: string; children?: ReactNode })
 export function Empty({ children }: { children: ReactNode }) {
   return <p className="empty">{children}</p>;
 }
+
+/** Open gates and decisions: what this task waits on you for. */
+export function openQuestions(t: TaskView) {
+  return t.questions?.filter((q) => q.answer === undefined) ?? [];
+}
+
+export function waitingOnYou(t: TaskView): boolean {
+  return openQuestions(t).length > 0;
+}
+
+/** Who or what started the task, in a few words. */
+export function startedBy(t: TaskView): string {
+  if (!t.trigger) return "You";
+  const tr = t.trigger;
+  if (tr.schedule) return "Schedule";
+  if (tr.webhook) return `Webhook ${tr.webhook}`;
+  if (tr.provider) return [tr.provider, tr.event].filter(Boolean).join(" ");
+  return `Automation ${tr.automation}`;
+}
+
+/** A task's title: the first line of its prompt. */
+export function title(t: TaskView, max = 80): string {
+  return firstLine(t.prompt.trim(), max) || shortId(t.id);
+}
+
+export function isToday(time: string | undefined, now = new Date()): boolean {
+  if (!time) return false;
+  const d = new Date(time);
+  return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+}

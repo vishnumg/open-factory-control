@@ -5,7 +5,9 @@ import { suggestedAnswers } from "./components/AnswerForm";
 import { ActivityItem } from "./components/Transcript";
 import { ago, firstLine, shortId, targetText } from "./components/bits";
 import { parseRepos } from "./pages/NewTask";
-import type { Activity } from "./api/types";
+import type { Activity, TaskView } from "./api/types";
+import { columns } from "./pages/Tasks";
+import { Conversation } from "./pages/Task";
 
 function stream(chunks: string[]): ReadableStream<Uint8Array> {
   const enc = new TextEncoder();
@@ -84,5 +86,57 @@ describe("transcript", () => {
     const a = { ...base, kind: "task_recovered" } as unknown as Activity;
     render(<ActivityItem a={a} />);
     expect(screen.getByText("task recovered")).toBeTruthy();
+  });
+});
+
+function task(over: Partial<TaskView>): TaskView {
+  return {
+    id: "t1",
+    factory: "dev",
+    target: {},
+    prompt: "Fix the bug",
+    state: "INPROGRESS",
+    createdAt: new Date().toISOString(),
+    runs: [{ id: "r1", task: "t1", worker: "foreman", state: "INPROGRESS", createdAt: new Date().toISOString() }],
+    ...over,
+  };
+}
+
+describe("tasks board", () => {
+  it("puts tasks in queued, stage, foreman and ended-today columns", () => {
+    const now = new Date().toISOString();
+    const cols = columns([
+      task({ id: "a", state: "QUEUED" }),
+      task({ id: "b", stage: "review", stageDisplay: "Review" }),
+      task({ id: "c", stage: "triage" }),
+      task({ id: "d" }),
+      task({ id: "e", state: "SUCCEEDED", finishedAt: now }),
+      task({ id: "f", state: "FAILED", finishedAt: "2020-01-01T00:00:00Z" }),
+    ]);
+    expect(cols.map((c) => [c.name, c.tasks.map((t) => t.id).join("")])).toEqual([
+      ["Queued", "a"],
+      ["triage", "c"],
+      ["Review", "b"],
+      ["With the foreman", "d"],
+      ["Ended today", "e"],
+    ]);
+  });
+});
+
+describe("task conversation", () => {
+  it("shows the prompt, agent messages, folded tool calls and the result", () => {
+    const base = { schema: 1, time: new Date().toISOString(), factory: "dev", task: "t1", run: "r1" };
+    const items = [
+      { ...base, seq: 1, kind: "message", text: "Looking at it" },
+      { ...base, seq: 2, kind: "tool_call", id: "x", name: "Bash", input: {} },
+      { ...base, seq: 3, kind: "tool_result", id: "x", output: "ok" },
+      { ...base, seq: 4, kind: "result", is_error: false, text: "Fixed it", cost_usd: 0.5 },
+    ] as Activity[];
+    render(<Conversation task={task({})} items={items} />);
+    expect(screen.getByText("Fix the bug")).toBeTruthy();
+    expect(screen.getByText("Looking at it")).toBeTruthy();
+    expect(screen.getByText("Worked · 1 tool call")).toBeTruthy();
+    expect(screen.getByText("Fixed it")).toBeTruthy();
+    expect(screen.getByText(/foreman finished · \$0.50/)).toBeTruthy();
   });
 });

@@ -30,8 +30,8 @@ export function NewTask() {
   const [params] = useSearchParams();
   const factories = useQuery({ queryKey: ["factories"], queryFn: () => client.factories() });
   const [factory, setFactory] = useState(params.get("factory") ?? "");
-  const [kind, setKind] = useState<"foreman" | "worker" | "stage">("foreman");
-  const [worker, setWorker] = useState("");
+  const [kind, setKind] = useState<"foreman" | "worker" | "stage">(params.get("worker") ? "worker" : "foreman");
+  const [worker, setWorker] = useState(params.get("worker") ?? "");
   const [stage, setStage] = useState("");
   const [prompt, setPrompt] = useState("");
   const [reposText, setReposText] = useState("");
@@ -48,14 +48,19 @@ export function NewTask() {
 
   return (
     <div className="page narrow">
-      <h1>New task</h1>
+      <div className="page-head">
+        <div>
+          <h1>New task</h1>
+          <p>Start work by hand, like <code>ofr run</code>. The task opens as a conversation.</p>
+        </div>
+      </div>
       <ErrorText error={factories.error} />
       {factories.isSuccess && factories.data.length === 0 && (
         <p className="empty">Add a factory first, on the Factories page.</p>
       )}
       {chosen && (
         <form
-          className="stack"
+          className="card stack"
           onSubmit={(e) => {
             e.preventDefault();
             const repos = parseRepos(reposText);
@@ -113,9 +118,11 @@ export function NewTask() {
           </label>
           {formError && <div className="error">{formError}</div>}
           <ErrorText error={submit.error} />
-          <button type="submit" disabled={submit.isPending}>
-            Start task
-          </button>
+          <div>
+            <button type="submit" disabled={submit.isPending}>
+              Start task
+            </button>
+          </div>
         </form>
       )}
     </div>
