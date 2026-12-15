@@ -1,20 +1,24 @@
 // Where work comes in: Slack, GitHub and custom webhooks, per factory, with
-// the address to paste in the sender, whether ofrd has the secrets, and the
-// last delivery. Connecting Slack edits factory.yaml; a custom webhook is
-// webhooks/<name>.yaml. Automations decide what each event starts.
+// the full address to paste in the sender (or what stops senders reaching
+// it), the secrets with fields to set them, and the last delivery. Slack has
+// its own setup page; a custom webhook is webhooks/<name>.yaml. Automations
+// decide what each event starts.
 
 import { useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { useClient } from "../connection";
 import type { AutomationView, DeliveryView, FactoryConfig, SecretStatus } from "../api/types";
 import { Ago, Empty, ErrorText } from "../components/bits";
-import { ingressBase, useChange } from "../factoryData";
+import { useChange } from "../factoryData";
+import { SecretField, SecretState } from "../components/SecretField";
+import { Address, IngressHelp } from "../components/Reachable";
+import { useSystem } from "../setup";
+import { isUrlCheck } from "./SlackSetup";
 import {
   GITHUB_SECRET,
   SIGNATURE_SCHEMES,
   SLACK_SECRETS,
-  addIntegration,
   declareSecrets,
   emptyWebhook,
   integrations as integrationsOf,
@@ -104,28 +108,11 @@ interface FactoryData {
 function SecretBadges({ names, secrets }: { names: string[]; secrets: SecretStatus[] }) {
   return (
     <>
-      {names.map((n) => {
-        const set = secrets.find((s) => s.name === n)?.set;
-        return (
-          <div key={n} style={{ fontSize: 12 }}>
-            <code>{n}</code>{" "}
-            {set ? <span className="secret-set">set</span> : <span className="secret-missing">missing</span>}
-          </div>
-        );
-      })}
-    </>
-  );
-}
-
-function Address({ path, base }: { path: string; base?: string }) {
-  const url = base ? `${base}${path}` : path;
-  return (
-    <>
-      <code>{url}</code>{" "}
-      <button type="button" className="link" onClick={() => navigator.clipboard?.writeText(url)}>
-        copy
-      </button>
-      {!base && <div className="hint">Relative to ofrd's ingress URL.</div>}
+      {names.map((n) => (
+        <div key={n} style={{ fontSize: 12 }}>
+          <code>{n}</code> <SecretState s={secrets.find((s) => s.name === n)} />
+        </div>
+      ))}
     </>
   );
 }
@@ -144,22 +131,32 @@ function uses(f: FactoryData, source: string): string[] {
   return f.automations.filter((a) => a.triggers.some((t) => t.path && sourceOf(t.path) === source)).map((a) => a.name);
 }
 
-function SlackRow({ f, base }: { f: FactoryData; base?: string }) {
+function SlackRow({ f }: { f: FactoryData }) {
   const change = useChange(f.name);
   const [asking, setAsking] = useState(false);
   const source = "integrations/slack";
   const users = uses(f, source);
+  const working = f.deliveries.some((d) => d.source === source && d.started?.length);
+  const ready =
+    SLACK_SECRETS.every((n) => f.secrets.find((s) => s.name === n)?.set) &&
+    f.deliveries.some((d) => d.source === source && isUrlCheck(d)) &&
+    users.length > 0;
   return (
     <>
     <tr>
       <td>
         <Link to={`/factories/${q(f.name)}`}>{f.name}</Link>
+        <div style={{ fontSize: 12 }}>
+          <Link to={`/integrations/slack/${q(f.name)}`}>
+            {working ? "Working · details" : ready ? "Ready · try a mention" : "Finish setup"}
+          </Link>
+        </div>
       </td>
       <td>
         <SecretBadges names={SLACK_SECRETS} secrets={f.secrets} />
       </td>
       <td>
-        <Address path={`/hooks/${f.name}/${source}`} base={base} />
+        <Address path={`/hooks/${f.name}/${source}`} />
       </td>
       <td>
         {users.length ? users.join(", ") : <Link to={`/automations/new?factory=${q(f.name)}`}>Add an automation</Link>}
@@ -215,8 +212,8 @@ function ErrorRow({ error, span }: { error: unknown; span: number }) {
 
 function ConnectSlack({ candidates }: { candidates: string[] }) {
   const [factory, setFactory] = useState("");
+  const navigate = useNavigate();
   const chosen = factory || candidates[0] || "";
-  const change = useChange(chosen);
   if (!candidates.length) return null;
   return (
     <form
@@ -224,12 +221,7 @@ function ConnectSlack({ candidates }: { candidates: string[] }) {
       style={{ marginTop: 10 }}
       onSubmit={(e) => {
         e.preventDefault();
-        change.mutate({
-          build: async (c) => {
-            const m = await c.factoryFile(chosen, "factory.yaml");
-            return { writes: [{ path: "factory.yaml", content: addIntegration(m.content, "slack", SLACK_SECRETS), base: m.sha256 }] };
-          },
-        });
+        navigate(`/integrations/slack/${q(chosen)}`);
       }}
     >
       <span>Connect Slack to</span>
@@ -238,11 +230,8 @@ function ConnectSlack({ candidates }: { candidates: string[] }) {
           <option key={c}>{c}</option>
         ))}
       </select>
-      <button type="submit" disabled={change.isPending}>
-        Connect
-      </button>
-      <span className="hint">Adds the slack integration to factory.yaml and declares {SLACK_SECRETS.join(" and ")}.</span>
-      <ErrorText error={change.error} />
+      <button type="submit">Connect</button>
+      <span className="hint">A step-by-step setup: the Slack app, its secrets, and a first mention.</span>
     </form>
   );
 }
@@ -345,8 +334,8 @@ function WebhookEditor({
         Enabled
       </label>
       <p className="hint" style={{ margin: 0 }}>
-        The secret's value is the token or signing key the sender uses; set it in ofrd's environment. Saving declares the
-        name in factory.yaml.
+        The secret's value is the token or signing key the sender uses. Saving declares the name in factory.yaml; set the
+        value on the webhook's row once it is added.
       </p>
       {shown.length > 0 && (
         <ul className="error" role="alert">
@@ -368,7 +357,7 @@ function WebhookEditor({
   );
 }
 
-function WebhookRow({ f, name, sha256, base, onEdit }: { f: FactoryData; name: string; sha256: string; base?: string; onEdit: () => void }) {
+function WebhookRow({ f, name, sha256, onEdit }: { f: FactoryData; name: string; sha256: string; onEdit: () => void }) {
   const client = useClient();
   const path = webhookPath(name);
   const file = useQuery({ queryKey: ["file", f.name, path], queryFn: () => client.factoryFile(f.name, path) });
@@ -387,9 +376,19 @@ function WebhookRow({ f, name, sha256, base, onEdit }: { f: FactoryData; name: s
           <Link to={`/factories/${q(f.name)}`}>{f.name}</Link> · {auth}
         </div>
       </td>
-      <td>{w && <SecretBadges names={[w.secretName]} secrets={f.secrets} />}</td>
       <td>
-        <Address path={`/hooks/${f.name}/${source}${w?.authMode === "url-token" ? "/<token>" : ""}`} base={base} />
+        {w && (
+          <SecretField
+            compact
+            factory={f.name}
+            name={w.secretName}
+            status={f.secrets.find((s) => s.name === w.secretName)}
+            generate
+          />
+        )}
+      </td>
+      <td>
+        <Address path={`/hooks/${f.name}/${source}`} suffix={w?.authMode === "url-token" ? "/<token>" : undefined} />
       </td>
       <td>{users.length ? users.join(", ") : <Link to={`/automations/new?factory=${q(f.name)}`}>Add an automation</Link>}</td>
       <td>
@@ -447,11 +446,8 @@ export function Integrations() {
       return m ? [{ name: m[1], sha256: x.sha256 }] : [];
     }),
   }));
-  const triggers = data.flatMap((f) => f.automations.flatMap((a) => a.triggers));
-  const base = ingressBase(
-    triggers.map((t) => t.url),
-    triggers.map((t) => t.path),
-  );
+  const system = useSystem();
+  const problem = !system.data?.ingressUrl ? (system.data ? "off" : undefined) : system.data.ingressLocalOnly ? "local" : undefined;
   const github = integrationsFrom(data).find((i) => i.key === "github")!;
   const slack = data.filter((f) => integrationsOf(f.config?.manifest).includes("slack"));
   const noSlack = data.filter((f) => f.config && !integrationsOf(f.config.manifest).includes("slack")).map((f) => f.name);
@@ -470,17 +466,13 @@ export function Integrations() {
         </div>
       </div>
       <ErrorText error={error} />
-      {!base && triggers.length > 0 && (
-        <p className="hint">
-          Addresses are relative: set <code>ingress_url</code> in ofrd.toml to its public URL to see them whole.
-        </p>
-      )}
+      <IngressHelp problem={problem} />
 
       <section className="card">
         <h2 style={{ margin: 0, fontSize: 16 }}>Slack</h2>
         <p className="hint" style={{ margin: "2px 0 10px" }}>
-          Mentions and messages start tasks through automations; replies in the thread answer the task's questions. Paste
-          the address as the Slack app's event request URL.
+          Mentions and messages start tasks through automations; replies in the thread answer the task's questions. Each
+          factory gets its own Slack app; its setup page walks through creating it.
         </p>
         {slack.length === 0 ? (
           <Empty>No factory is connected to Slack.</Empty>
@@ -501,7 +493,7 @@ export function Integrations() {
               </thead>
               <tbody>
                 {slack.map((f) => (
-                  <SlackRow key={f.name} f={f} base={base} />
+                  <SlackRow key={f.name} f={f} />
                 ))}
               </tbody>
             </table>
@@ -513,46 +505,57 @@ export function Integrations() {
       <section className="card">
         <h2 style={{ margin: 0, fontSize: 16 }}>GitHub</h2>
         <p className="hint" style={{ margin: "2px 0 10px" }}>
-          Issues, pull requests, pushes and CI start tasks through automations with a GitHub trigger. Add a webhook on the
-          repository or organization with this address, content type <code>application/json</code>, and the value of{" "}
-          <code>{GITHUB_SECRET}</code> as its secret.
+          Issues, pull requests, pushes and CI start tasks through automations with a GitHub trigger. For each factory:
+          generate the webhook secret here and copy it, then add a webhook on the repository (or organization) with the
+          address below, content type <code>application/json</code>, and that secret.
         </p>
         {github.endpoints.length === 0 ? (
           <Empty>
-            No automation listens to GitHub yet. <Link to="/automations/new">Add one</Link>.
+            No automation listens to GitHub yet. <Link to="/automations/new?provider=github">Add one</Link>.
           </Empty>
         ) : (
-          <div className="table-box">
-            <table>
-              <thead>
-                <tr>
-                  <th>Factory</th>
-                  <th>Secret</th>
-                  <th>Webhook address</th>
-                  <th>Events</th>
-                  <th>Last delivery</th>
-                </tr>
-              </thead>
-              <tbody>
-                {github.endpoints.map((e) => (
-                  <tr key={e.factory}>
-                    <td>
+          <div className="stack">
+            {github.endpoints.map((e) => {
+              const f = data.find((x) => x.name === e.factory);
+              const repos = (f?.config?.manifest?.repositories as { owner: string; name: string; codeForge?: string }[] | undefined) ?? [];
+              const onGitHub = repos.filter((r) => !r.codeForge || r.codeForge === "github");
+              return (
+                <div key={e.factory} className="card" style={{ margin: 0 }}>
+                  <div className="row" style={{ justifyContent: "space-between" }}>
+                    <b>
                       <Link to={`/automations?factory=${q(e.factory)}`}>{e.factory}</Link>
-                    </td>
-                    <td>
-                      <SecretBadges names={[GITHUB_SECRET]} secrets={data.find((f) => f.name === e.factory)?.secrets ?? []} />
-                    </td>
-                    <td>
-                      <Address path={e.path ?? ""} base={base} />
-                    </td>
-                    <td>{e.events.join(", ")}</td>
-                    <td>
-                      <Last d={e.last} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </b>
+                    <span className="muted" style={{ fontSize: 12 }}>
+                      {e.events.join(", ")} · last delivery <Last d={e.last} />
+                    </span>
+                  </div>
+                  <SecretField
+                    factory={e.factory}
+                    name={GITHUB_SECRET}
+                    status={f?.secrets.find((s) => s.name === GITHUB_SECRET)}
+                    label="the webhook's secret"
+                    generate
+                  />
+                  <div style={{ margin: "6px 0" }}>
+                    Payload URL: <Address path={e.path ?? ""} />
+                  </div>
+                  {onGitHub.length > 0 && (
+                    <div style={{ fontSize: 13 }}>
+                      Add the webhook on{" "}
+                      {onGitHub.map((r, i) => (
+                        <span key={`${r.owner}/${r.name}`}>
+                          {i ? ", " : ""}
+                          <a href={`https://github.com/${r.owner}/${r.name}/settings/hooks/new`} target="_blank" rel="noreferrer">
+                            {r.owner}/{r.name}
+                          </a>
+                        </span>
+                      ))}
+                      .
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
       </section>
@@ -598,7 +601,6 @@ export function Integrations() {
                       f={f}
                       name={w.name}
                       sha256={w.sha256}
-                      base={base}
                       onEdit={() => setEditing({ factory: f.name, name: w.name })}
                     />
                   )),
@@ -609,7 +611,8 @@ export function Integrations() {
         )}
       </section>
       <p className="hint">
-        Secret values live in ofrd's environment; <Link to="/secrets">Secrets</Link> shows which are missing.
+        Values you set here are kept by ofrd for that factory only and never shown again; a value in ofrd's environment
+        wins. <Link to="/secrets">Secrets</Link> lists them all.
       </p>
     </div>
   );

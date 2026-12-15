@@ -256,9 +256,25 @@ export interface FactoryChanges {
   by?: string;
 }
 
+export type SecretSource = "environment" | "stored";
+/** Why a factory needs a secret: factory.yaml declares it, a harness logs in with it, or a forge clones with it. */
+export type SecretRole = "declared" | "harnessLogin" | "cloneToken";
+
 export interface SecretStatus {
   name: string;
   set: boolean;
+  /** Where the value comes from; absent when it has none. */
+  source?: SecretSource;
+  role?: SecretRole;
+}
+
+/** `GET /v1/system`: how ofrd is reached from outside. */
+export interface SystemView {
+  ingressListen?: string;
+  /** The base URL senders use for webhooks, when the ingress is on. */
+  ingressUrl?: string;
+  /** The ingress URL names this machine only, so Slack and GitHub cannot reach it. */
+  ingressLocalOnly?: boolean;
 }
 
 /** One run spec as `ofr config` resolves it. */

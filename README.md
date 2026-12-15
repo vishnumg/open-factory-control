@@ -16,7 +16,7 @@ from the browser. It has no server of its own, no accounts and no data store:
 
 | Screen | Purpose |
 | --- | --- |
-| Home | Gates, questions and the foreman's "your turn" waiting on you, answered or replied to in place; failed tasks until dismissed; what is running |
+| Home | What stops a factory from running (no Claude login, missing secrets), with the field to fix it; gates, questions and the foreman's "your turn" waiting on you, answered or replied to in place; failed tasks until dismissed; what is running |
 | Tasks | Every task, newest first, filtered by state (Active, Blocked, Failed, Complete, All) and factory |
 | Task | A conversation with the foreman: the live transcript, its questions, and a box for your next message (queued while the foreman works); state, blueprint stage, cost and runs as a tree; end or cancel |
 | New task | A manual trigger, like `ofr run`: factory, target (the foreman, a worker or a stage), prompt and launch repositories |
@@ -24,8 +24,9 @@ from the browser. It has no server of its own, no accounts and no data store:
 | Factory | Blueprint, workers with their effective settings and where each was set, spend; remove the factory |
 | Files | Every file of a factory, editable. `ofrd` validates the changed factory before writing, and refuses a file that changed on disk since you opened it |
 | Automations | Every automation with its trigger, next fire and address; add, edit, pause or delete one through a form; fire one by hand; recent deliveries |
-| Integrations | Slack, GitHub and custom webhooks per factory: the address to configure, whether `ofrd` has the secrets, the last delivery; connect Slack, add or edit a webhook |
-| Secrets | Each factory's declared secrets, whether `ofrd` has them, and what uses each. Values are never shown |
+| Integrations | Slack, GitHub and custom webhooks per factory: the full address to configure (or what stops senders reaching it), the secrets with fields to set or generate them, the last delivery; add or edit a webhook |
+| Slack setup | Connects Slack to a factory step by step, each step checked with `ofrd`: the integration, a public address, the Slack app (created from a prefilled manifest), its two secrets, events, an automation, and a first mention that starts a task |
+| Secrets | Every secret each factory's runs need (declared ones, the Claude login, the clone token), where each value comes from, and a write-only field to set it. Values are never shown again |
 
 Every edit is sent to `ofrd` as a change set (`POST /v1/factories/{f}/changes`).
 The factory's files remain the source of truth, and YAML is edited in a way that
@@ -97,6 +98,23 @@ npm run lint     # TypeScript type check
 The development server proxies `/v1` to `ofrd`'s Unix socket (`$OFR_SOCKET`, else
 `$XDG_RUNTIME_DIR/ofr/ofrd.sock`), so no TCP listener is needed: leave the address
 empty on the connect page.
+
+### Intent checks
+
+`e2e/` walks what people come here to do, through the UI only, from a fresh
+`ofrd`, until the real outcome happens: a first task runs with a Claude login set in
+the UI; a Slack mention starts a task; a GitHub issue event, a custom webhook and a
+schedule each start one. Events Slack and GitHub would send are signed with the
+secrets set in the UI and delivered to `ofrd`'s ingress. A step that needs anything
+outside the UI fails the check.
+
+```sh
+OFR_SRC=../open-factory-runtime e2e/start.sh   # fresh ofrd (stub harness) + Vite on :5175
+node e2e/intents.cjs                           # or: node e2e/intents.cjs slack
+```
+
+It needs Docker and Playwright. A new setup or connect flow is done when it has an
+intent here that passes.
 
 The API types in `src/api/types.ts` are maintained by hand to mirror the
 `ofr-types` crate in Open Factory Runtime. Keep them in step with it.
