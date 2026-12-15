@@ -5,14 +5,39 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router";
-import { useClient } from "../connection";
+import { useAnswerer, useClient } from "../connection";
 import { isFinal, type Activity, type QuestionView, type RunView, type TaskView } from "../api/types";
 import { QuestionCard } from "../components/AnswerForm";
-import { ActivityItem } from "../components/Transcript";
-import { Ago, ErrorText, StateBadge, cost, money, openQuestions, shortId, startedBy, targetText, title } from "../components/bits";
+import { ActivityItem, endedBy } from "../components/Transcript";
+import {
+  Ago,
+  ErrorText,
+  StateBadge,
+  cost,
+  isConversation,
+  kindOf,
+  money,
+  openQuestions,
+  openReply,
+  shortId,
+  startedBy,
+  targetText,
+  title,
+} from "../components/bits";
 
 /** Kinds after which the task row has changed. */
-const CHANGES = new Set(["run_state", "stage_started", "stage_finished", "gate_opened", "decision_asked", "answered", "result"]);
+const CHANGES = new Set([
+  "run_state",
+  "stage_started",
+  "stage_finished",
+  "gate_opened",
+  "decision_asked",
+  "answered",
+  "result",
+  "your_turn",
+  "user_message",
+  "conversation_ended",
+]);
 /** Kinds folded into "Worked" groups. */
 const WORK = new Set(["tool_call", "tool_result", "setup_command", "sandbox_ready", "repo_checked_out", "harness_started"]);
 
@@ -122,7 +147,10 @@ export function Conversation({ task, items }: { task: TaskView; items: Activity[
     if (work.length) out.push(<Worked key={`w${work[0].seq}`} items={work} />);
     work = [];
   };
+  let lastText: string | undefined;
   for (const a of items) {
+    if (a.kind === "message") lastText = a.text;
+    else if (a.kind !== "result" && !WORK.has(a.kind)) lastText = undefined;
     if (WORK.has(a.kind)) {
       work.push(a);
       continue;
@@ -174,6 +202,28 @@ export function Conversation({ task, items }: { task: TaskView; items: Activity[
           );
         break;
       }
+      case "your_turn":
+        // The foreman's message is already above; the composer takes your turn.
+        break;
+      case "user_message":
+        out.push(
+          <div key={a.seq} className="bubble-you">
+            <div className="who">
+              {a.by ?? "You"} · <Ago time={a.time} />
+              {a.queued && " · for the foreman's next turn"}
+            </div>
+            <div className="text">{a.text}</div>
+          </div>,
+        );
+        break;
+      case "conversation_ended":
+        out.push(
+          <div key={a.seq} className="result-card">
+            <div className="label">{endedBy(a.by)}</div>
+            {a.summary && <div className="message">{a.summary}</div>}
+          </div>,
+        );
+        break;
       case "answered":
         out.push(
           <div key={a.seq} className="bubble-you">
@@ -183,7 +233,8 @@ export function Conversation({ task, items }: { task: TaskView; items: Activity[
         );
         break;
       case "run_state":
-        if (a.state === "QUEUED" || a.state === "INPROGRESS") break;
+        // BLOCKED shows as the question card or the composer instead.
+        if (a.state === "QUEUED" || a.state === "INPROGRESS" || a.state === "BLOCKED") break;
         out.push(
           <div key={a.seq} className={a.state === "FAILED" || a.state === "ERROR" ? "meta-line bad" : "meta-line"}>
             {a.worker} {a.state.toLowerCase()}
@@ -199,6 +250,17 @@ export function Conversation({ task, items }: { task: TaskView; items: Activity[
         );
         break;
       case "result":
+        // A turn whose result is the message just shown needs only its numbers.
+        if (!a.is_error && a.text && a.text === lastText) {
+          out.push(
+            <div key={a.seq} className="meta-line">
+              {who} finished its turn
+              {a.cost_usd !== undefined && ` · ${money(a.cost_usd)}`}
+              {a.duration_ms !== undefined && ` · ${Math.round(a.duration_ms / 1000)}s`}
+            </div>,
+          );
+          break;
+        }
         out.push(
           <div key={a.seq} className={a.is_error ? "result-card is-error" : "result-card"}>
             <div className="label">
@@ -243,11 +305,77 @@ function StageStrip({ task, items }: { task: TaskView; items: Activity[] }) {
   );
 }
 
+/** Your next message to the foreman: sent now on your turn, else queued for its next turn. */
+function Composer({ task }: { task: TaskView }) {
+  const client = useClient();
+  const by = useAnswerer();
+  const qc = useQueryClient();
+  const [text, setText] = useState("");
+  const reply = openReply(task);
+  const asking = openQuestions(task).some((q) => kindOf(q) !== "reply");
+  const send = useMutation({
+    mutationFn: (t: string) => client.sendMessage(task.id, { text: t, by }),
+    onSuccess: () => {
+      setText("");
+      return qc.invalidateQueries({ queryKey: ["tasks"] });
+    },
+  });
+  const submit = () => {
+    if (text.trim() && !asking) send.mutate(text.trim());
+  };
+  return (
+    <form
+      className="composer"
+      onSubmit={(e) => {
+        e.preventDefault();
+        submit();
+      }}
+    >
+      <label htmlFor="reply" className="hint">
+        Message the foreman
+      </label>
+      <textarea
+        id="reply"
+        rows={3}
+        value={text}
+        disabled={asking}
+        placeholder="Ask how it's going, push back, or give the next instruction…"
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            submit();
+          }
+        }}
+      />
+      <div className="row" style={{ justifyContent: "space-between" }}>
+        <span className="hint">
+          {asking
+            ? "Answer the question above first."
+            : reply
+              ? "Enter to send · Shift+Enter for a new line · keeps the whole conversation"
+              : "The foreman is working: your message waits for its turn to end."}
+        </span>
+        <button type="submit" disabled={asking || send.isPending || !text.trim()}>
+          {reply ? "Send" : "Queue message"}
+        </button>
+      </div>
+      <ErrorText error={send.error} />
+    </form>
+  );
+}
+
 export function Task() {
   const { id = "" } = useParams();
   const client = useClient();
   const qc = useQueryClient();
   const task = useQuery({ queryKey: ["tasks", "one", id], queryFn: () => client.task(id) });
+  const factories = useQuery({ queryKey: ["factories"], queryFn: () => client.factories() });
+  const by = useAnswerer();
+  const end = useMutation({
+    mutationFn: () => client.endTask(id, by),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["tasks"] }),
+  });
   const { items, error: streamError } = useActivity(id);
   const [run, setRun] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -260,6 +388,8 @@ export function Task() {
   const t = task.data;
   if (!t) return <p className="muted">Loading…</p>;
   const waiting = openQuestions(t).length > 0;
+  const reply = openReply(t);
+  const conversation = isConversation(t, factories.data?.find((f) => f.name === t.factory)?.foreman);
   const shown = run ? items.filter((a) => a.run === run || (!a.run && run === t.runs[0]?.id)) : items;
   const last = <K extends Activity["kind"]>(kind: K) =>
     [...items].reverse().find((a) => a.kind === kind) as Extract<Activity, { kind: K }> | undefined;
@@ -285,25 +415,18 @@ export function Task() {
           <ErrorText error={streamError} />
           <Conversation task={t} items={shown} />
 
-          {!isFinal(t.state) && !waiting && (
-            <div className="composer">
-              <label htmlFor="reply" className="hint">
-                Message the foreman
-              </label>
-              <textarea id="reply" rows={3} disabled placeholder="Write to the foreman…" />
-              <span className="hint">
-                ofrd can't take a message for a task yet, only answers to its gates and decisions. This box starts
-                working once ofrd has a route to continue a task's conversation.
-              </span>
-            </div>
-          )}
+          {!isFinal(t.state) && conversation && <Composer task={t} />}
         </div>
 
         <aside className="task-side">
           <section className="panel">
             <h2>Status</h2>
             <p style={{ margin: "0 0 8px" }}>
-              {waiting ? <span className="badge state-blocked">Waiting on you</span> : <StateBadge state={t.state} />}
+              {waiting ? (
+                <span className="badge state-blocked">{reply ? "Your turn" : "Waiting on you"}</span>
+              ) : (
+                <StateBadge state={t.state} />
+              )}
               {(t.stageDisplay || t.stage) && <span className="muted"> at {t.stageDisplay ?? t.stage}</span>}
             </p>
             <dl className="facts" style={{ margin: 0 }}>
@@ -329,8 +452,24 @@ export function Task() {
                 <code>{shortId(t.id)}</code>
               </dd>
             </dl>
+            {reply && (
+              <p className="hint" style={{ margin: "0 0 8px" }}>
+                The foreman's sandbox sleeps once nobody writes for a while (30 minutes unless ofrd.toml says
+                otherwise); your next message wakes it with the same session.
+              </p>
+            )}
             {!isFinal(t.state) && (
               <div className="actions" style={{ marginBottom: 0 }}>
+                {conversation && !confirming && (
+                  <button
+                    type="button"
+                    onClick={() => end.mutate()}
+                    disabled={end.isPending || end.isSuccess}
+                    title="The task ends as done. If the foreman is working, it ends when its turn does."
+                  >
+                    {end.isSuccess && !reply ? "Ending…" : "End task"}
+                  </button>
+                )}
                 {confirming ? (
                   <>
                     <button type="button" className="danger" onClick={() => cancel.mutate()} disabled={cancel.isPending}>
@@ -348,6 +487,7 @@ export function Task() {
               </div>
             )}
             <ErrorText error={cancel.error} />
+            <ErrorText error={end.error} />
           </section>
 
           <section className="panel">

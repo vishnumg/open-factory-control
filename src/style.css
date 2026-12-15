@@ -1105,3 +1105,15 @@ textarea.code {
   color: var(--need-fg);
   font-size: 13px;
 }
+.reply-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.reply-card .bubble-agent {
+  max-width: 100%;
+  line-height: 1.5;
+}
+.composer textarea {
+  resize: vertical;
+}

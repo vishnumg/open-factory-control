@@ -51,6 +51,15 @@ export interface TriggerView {
   webhook?: string;
   delivery?: string;
   firedBy?: string;
+  /** The chat thread the task started in and talks in, such as a Slack thread. */
+  thread?: ThreadRef;
+}
+
+export interface ThreadRef {
+  integration: string;
+  channel: string;
+  thread: string;
+  message: string;
 }
 
 export interface RunView {
@@ -67,10 +76,16 @@ export interface RunView {
   stage?: string;
 }
 
+/** A blueprint gate, the missing decision when no edge held, or the foreman's "your turn". */
+export type QuestionKind = "gate" | "decision" | "reply";
+
 export interface QuestionView {
   id: string;
   task: string;
   run: string;
+  /** Absent from ofrd before conversations: then a gate has `gate`, a decision has not. */
+  kind?: QuestionKind;
+  /** The blueprint stage; empty for a reply. */
   stage: string;
   gate?: string;
   prompt: string;
@@ -142,6 +157,12 @@ export interface Answer {
   by?: string;
 }
 
+/** `POST /v1/tasks/{id}/messages`: your next message to the foreman. */
+export interface SendMessage {
+  text: string;
+  by?: string;
+}
+
 export interface VersionView {
   version: string;
   api: string;
@@ -178,6 +199,9 @@ export type ActivityKind =
     }
   | { kind: "decision_asked"; question: string; stage: string; prompt: string }
   | { kind: "answered"; question: string; stage: string; gate?: string; answer: string; by?: string }
+  | { kind: "your_turn"; question: string; message: string }
+  | { kind: "user_message"; text: string; by?: string; queued?: boolean }
+  | { kind: "conversation_ended"; by: string; summary?: string }
   | {
       kind: "result";
       text?: string;

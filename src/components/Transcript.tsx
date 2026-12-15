@@ -18,6 +18,13 @@ function Fold({ title, body, error }: { title: string; body: string; error?: boo
   );
 }
 
+/** Who ended a conversation, in words. */
+export function endedBy(by: string): string {
+  if (by === "foreman") return "The foreman ended the task";
+  if (by === "idle") return "Nobody wrote for a while, so the task ended";
+  return `${by} ended the task`;
+}
+
 export function ActivityItem({ a }: { a: Activity }) {
   switch (a.kind) {
     case "task_submitted":
@@ -82,6 +89,21 @@ export function ActivityItem({ a }: { a: Activity }) {
         <div className="item ask">
           Answered <strong>{a.answer}</strong>
           {a.by && <> by {a.by}</>}
+        </div>
+      );
+    case "your_turn":
+      return <div className="item ask">Your turn: the foreman waits for your message</div>;
+    case "user_message":
+      return (
+        <div className="item ask">
+          {a.by ?? "Someone"} wrote{a.queued ? " (for the foreman's next turn)" : ""}: {a.text}
+        </div>
+      );
+    case "conversation_ended":
+      return (
+        <div className="item meta">
+          {endedBy(a.by)}
+          {a.summary && <>: {a.summary}</>}
         </div>
       );
     case "result":

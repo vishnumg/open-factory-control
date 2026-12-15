@@ -8,7 +8,21 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
 import { useClient } from "../connection";
 import { isFinal, type RunState, type TaskView } from "../api/types";
-import { Ago, Empty, ErrorText, StateBadge, cost, firstLine, isToday, money, startedBy, title, waitReason, where } from "../components/bits";
+import {
+  Ago,
+  Empty,
+  ErrorText,
+  StateBadge,
+  cost,
+  firstLine,
+  isToday,
+  money,
+  openReply,
+  startedBy,
+  title,
+  waitReason,
+  where,
+} from "../components/bits";
 import { waitingOnYou as waitingList } from "./Home";
 
 const waitingOnYou = (t: TaskView) => waitingList([t]).length > 0;
@@ -190,7 +204,11 @@ function List({ filter, factory, search }: { filter: (typeof FILTERS)[number]; f
                   <td>{startedBy(t)}</td>
                   <td>{where(t)}</td>
                   <td>
-                    {waitingOnYou(t) ? <span className="badge state-blocked">Waiting on you</span> : <StateBadge state={t.state} />}
+                    {waitingOnYou(t) ? (
+                      <span className="badge state-blocked">{openReply(t) ? "Your turn" : "Waiting on you"}</span>
+                    ) : (
+                      <StateBadge state={t.state} />
+                    )}
                   </td>
                   <td>{money(cost(t))}</td>
                   <td>

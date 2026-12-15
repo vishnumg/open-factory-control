@@ -16,9 +16,9 @@ from the browser. It has no server of its own, no accounts and no data store:
 
 | Screen | Purpose |
 | --- | --- |
-| Home | Gates and questions waiting on you, answered in place; failed tasks until dismissed; what is running |
+| Home | Gates, questions and the foreman's "your turn" waiting on you, answered or replied to in place; failed tasks until dismissed; what is running |
 | Tasks | Every task, newest first, filtered by state (Active, Blocked, Failed, Complete, All) and factory |
-| Task | State, blueprint stage, cost, runs as a tree, each run's live transcript and questions; cancel |
+| Task | A conversation with the foreman: the live transcript, its questions, and a box for your next message (queued while the foreman works); state, blueprint stage, cost and runs as a tree; end or cancel |
 | New task | A manual trigger, like `ofr run`: factory, target (the foreman, a worker or a stage), prompt and launch repositories |
 | Factories | The factories `ofrd` hosts; create one from the starter, or add or reload one from a path on `ofrd`'s machine |
 | Factory | Blueprint, workers with their effective settings and where each was set, spend; remove the factory |

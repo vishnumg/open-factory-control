@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { ApiError } from "../api/client";
-import type { RunState, Target, TaskView } from "../api/types";
+import type { QuestionKind, QuestionView, RunState, Target, TaskView } from "../api/types";
 
 export function StateBadge({ state }: { state: RunState }) {
   return <span className={`badge state-${state.toLowerCase()}`}>{state}</span>;
@@ -73,9 +73,34 @@ export function Empty({ children }: { children: ReactNode }) {
   return <p className="empty">{children}</p>;
 }
 
-/** Open gates and decisions: what this task waits on you for. */
+/** Open gates, decisions and "your turn": what this task waits on you for. */
 export function openQuestions(t: TaskView) {
   return t.questions?.filter((q) => q.answer === undefined) ?? [];
+}
+
+/** A question's kind, also for an ofrd from before questions had one. */
+export function kindOf(q: QuestionView): QuestionKind {
+  return q.kind ?? (q.gate ? "gate" : "decision");
+}
+
+/** The foreman's open "your turn", if the task waits for your message. */
+export function openReply(t: TaskView): QuestionView | undefined {
+  return openQuestions(t).find((q) => kindOf(q) === "reply");
+}
+
+/** What a question is, in a word or two: Gate, Decision or Your turn. */
+export function questionLabel(q: QuestionView): string {
+  return { gate: "Gate", decision: "Decision", reply: "Your turn" }[kindOf(q)];
+}
+
+/**
+ * Whether a task is a conversation with the foreman, as ofrd decides: the
+ * foreman runs it and a person can reply (started by hand or in a thread).
+ */
+export function isConversation(t: TaskView, foreman: string | undefined): boolean {
+  if (t.questions?.some((q) => kindOf(q) === "reply")) return true;
+  const root = t.runs.find((r) => !r.parent);
+  return !!foreman && root?.worker === foreman && (!t.trigger || !!t.trigger.thread);
 }
 
 /** A task's title: the first line of its prompt. */
@@ -104,6 +129,7 @@ export function isToday(time: string | undefined, now = new Date()): boolean {
 /** Where a task is: the stage (and gate) it is at, or the worker. */
 export function where(t: TaskView): string {
   const q = openQuestions(t)[0];
+  if (q && kindOf(q) === "reply") return "foreman";
   if (q) return q.gate ? `${q.stage} → ${q.gate}` : `at ${q.stage}, no edge held`;
   if (t.stageDisplay || t.stage) return (t.stageDisplay ?? t.stage)!;
   if (t.target.worker) return `worker ${t.target.worker}`;
@@ -114,5 +140,6 @@ export function where(t: TaskView): string {
 export function waitReason(t: TaskView): string | undefined {
   const q = openQuestions(t)[0];
   if (!q) return undefined;
+  if (kindOf(q) === "reply") return "Your turn";
   return q.gate ? `Gate: ${q.gate}` : "Decision: no edge held";
 }
