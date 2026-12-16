@@ -15,7 +15,9 @@ import { Integrations } from "./pages/Integrations";
 import { SlackSetup } from "./pages/SlackSetup";
 import { ActivityPage } from "./pages/Activity";
 import { Settings } from "./pages/Settings";
-import { Evaluation, Runners } from "./pages/NotYet";
+import { Runners } from "./pages/NotYet";
+import { Evaluation } from "./pages/Evaluation";
+import { BenchmarkRun } from "./pages/BenchmarkRun";
 import { FactoryFiles } from "./pages/FactoryFiles";
 import { AutomationEdit } from "./pages/AutomationEdit";
 import { Secrets } from "./pages/Secrets";
@@ -133,6 +135,7 @@ export function App() {
           <Route path="/runners" element={<Navigate to="/sandboxes" replace />} />
           <Route path="/secrets" element={<Secrets />} />
           <Route path="/evaluation" element={<Evaluation />} />
+          <Route path="/evaluation/benchmarks/:id" element={<BenchmarkRun />} />
           <Route path="/activity" element={<ActivityPage />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="*" element={<Navigate to="/" replace />} />

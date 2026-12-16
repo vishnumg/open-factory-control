@@ -5,12 +5,15 @@ import { useQuery } from "@tanstack/react-query";
 import { notifyEnabled, notifyKinds, notifySupported, setNotify, setNotifyKind, type NotifyKind } from "../notify";
 import { useConnection } from "../connection";
 import { Connect } from "./Connect";
+import { useSystem } from "../setup";
 
 export function Settings() {
   const { client, disconnect } = useConnection();
   const [notify, setNotifyState] = useState(notifyEnabled);
   const [kinds, setKinds] = useState(notifyKinds);
   const version = useQuery({ queryKey: ["version"], queryFn: () => client!.version(), enabled: !!client });
+  const system = useSystem();
+  const telemetry = system.data?.telemetry;
   return (
     <div className="page narrow">
       <div className="page-head">
@@ -38,6 +41,40 @@ export function Settings() {
           <code>ofrd-service restart</code> (<code>ofrd-service status</code> and <code>ofrd-service logs</code> show how
           it is doing). Waiting tasks survive a restart.
         </p>
+      </section>
+      <section className="card">
+        <h2 style={{ margin: "0 0 8px", fontSize: 15 }}>Traces</h2>
+        {!system.data ? (
+          <p className="muted" style={{ margin: 0 }}>
+            {system.isError ? "ofrd is not answering." : "Checking…"}
+          </p>
+        ) : telemetry?.type === "langfuse" ? (
+          <>
+            <p style={{ margin: "0 0 6px" }}>
+              <span className="badge state-succeeded">On</span> Every task goes to Langfuse at{" "}
+              <a href={telemetry.url} target="_blank" rel="noreferrer">
+                {telemetry.url}
+              </a>{" "}
+              as a trace, and every scorer's verdict as a score on it.
+            </p>
+            <p className="hint" style={{ margin: 0 }}>
+              Langfuse's keys are <code>LANGFUSE_PUBLIC_KEY</code> and <code>LANGFUSE_SECRET_KEY</code> in ofrd's
+              environment; set them with <code>ofrd-service secret set NAME</code>.
+            </p>
+          </>
+        ) : telemetry?.type === "otlp" ? (
+          <p style={{ margin: 0 }}>
+            <span className="badge state-succeeded">On</span> Every task goes as an OpenTelemetry trace to{" "}
+            <code>{telemetry.endpoint}</code>. Scores stay in ofrd.
+          </p>
+        ) : (
+          <p className="muted" style={{ margin: 0 }}>
+            Off. To send every task to Langfuse as a trace, with scorers' verdicts as scores, add a{" "}
+            <code>[langfuse]</code> section with its <code>url</code> to <code>ofrd.toml</code>, set{" "}
+            <code>LANGFUSE_PUBLIC_KEY</code> and <code>LANGFUSE_SECRET_KEY</code>, then run{" "}
+            <code>ofrd-service restart</code>.
+          </p>
+        )}
       </section>
       <section className="card">
         <h2 style={{ margin: "0 0 8px", fontSize: 15 }}>Notifications</h2>

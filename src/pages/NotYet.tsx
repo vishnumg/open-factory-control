@@ -44,14 +44,3 @@ export function Runners() {
     />
   );
 }
-
-export function Evaluation() {
-  return (
-    <NotYet
-      title="Evaluation"
-      about="Scorers judge finished runs; benchmarks run the same tasks on different settings. Both are runs, so their cost shows like any other. Arrives with phase 5."
-      shows={<>It will show each scorer's pass rate over 7 or 30 days, recent scores with their reasons and cost, and benchmarks comparing configurations.</>}
-      needs={["Scorer and benchmark runs (phase 5)", "GET /v1/scores", "GET /v1/benchmarks"]}
-    />
-  );
-}
