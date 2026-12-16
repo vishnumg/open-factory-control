@@ -1,20 +1,23 @@
-// Secrets: the names each factory declares, whether ofrd's store has a value
-// for each, and what uses it. Values never reach the browser: ofrd reads them
-// from its own environment.
+// Secrets: every secret each factory's runs need (declared ones, the Claude
+// login, the clone token), whether each has a value and where from, and a
+// write-only field to set it. Values go to ofrd and never come back.
 
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
 import { useClient } from "../connection";
-import type { FactoryConfig, SecretStatus } from "../api/types";
+import type { FactoryConfig, SecretRole, SecretStatus } from "../api/types";
 import { Empty, ErrorText } from "../components/bits";
+import { SecretField } from "../components/SecretField";
 import { GITHUB_SECRET, SLACK_SECRETS } from "../edit";
 
 const q = encodeURIComponent;
 
 /** What uses a secret: workers whose run spec gets it, and ofr's own uses. */
-export function usersOf(name: string, config: FactoryConfig | undefined): string[] {
+export function usersOf(name: string, config: FactoryConfig | undefined, role?: SecretRole): string[] {
   const out: string[] = [];
   if (SLACK_SECRETS.includes(name)) out.push("Slack");
+  if (role === "harnessLogin") out.push("Claude login (any one is enough)");
+  if (role === "cloneToken") out.push("cloning private repositories");
   if (name === GITHUB_SECRET) out.push("GitHub events");
   for (const [w, spec] of Object.entries(config?.resolved.workers ?? {})) if (spec.secrets?.includes(name)) out.push(w);
   return out;
@@ -32,7 +35,13 @@ export function Secrets() {
   const configs = useQueries({
     queries: names.map((n) => ({ queryKey: ["config", n], queryFn: () => client.factoryConfig(n) })),
   });
-  const missing = secrets.flatMap((s) => s.data ?? []).filter((s) => !s.set).length;
+  // A login is missing only when no login is set at all.
+  const missing = secrets
+    .flatMap((s) => {
+      const list = s.data ?? [];
+      const loginSet = list.some((x) => x.role === "harnessLogin" && x.set);
+      return list.filter((x) => !x.set && !(x.role === "harnessLogin" && loginSet) && x.role !== "cloneToken");
+    }).length;
 
   return (
     <div className="page">
@@ -40,8 +49,8 @@ export function Secrets() {
         <div>
           <h1>Secrets</h1>
           <p>
-            Factories declare secret names in factory.yaml; ofrd supplies each value from its own environment. The control
-            centre only sees whether a value is there, never the value.
+            Every secret each factory's runs read, and whether ofrd's secret store (its environment) has it. ofr only reads
+            secrets: set a missing one where ofrd starts, then restart ofrd. Values never reach this page.
           </p>
         </div>
         <select aria-label="Factory" value={only} onChange={(e) => setParams(e.target.value ? { factory: e.target.value } : {})}>
@@ -54,9 +63,8 @@ export function Secrets() {
       <ErrorText error={factories.error ?? secrets.find((s) => s.error)?.error} />
       {missing > 0 && (
         <p className="callout">
-          {missing} {missing === 1 ? "secret is" : "secrets are"} missing. Set each as an environment variable where ofrd
-          starts (for example in <code>~/.bashrc</code> or its service file), then restart ofrd. A run that needs a missing
-          secret ends in ERROR and says which.
+          {missing} {missing === 1 ? "secret is" : "secrets are"} missing. A run that needs a missing secret ends in ERROR
+          and says which.
         </p>
       )}
       {names.map((n, i) => {
@@ -75,8 +83,7 @@ export function Secrets() {
                 <table>
                   <thead>
                     <tr>
-                      <th>Name</th>
-                      <th>In ofrd</th>
+                      <th>Secret</th>
                       <th>Used by</th>
                     </tr>
                   </thead>
@@ -84,10 +91,9 @@ export function Secrets() {
                     {list.map((s) => (
                       <tr key={s.name}>
                         <td>
-                          <code>{s.name}</code>
+                          <SecretField compact name={s.name} status={s} />
                         </td>
-                        <td>{s.set ? <span className="secret-set">Set</span> : <span className="secret-missing">Missing</span>}</td>
-                        <td>{usersOf(s.name, configs[i]?.data).join(", ") || <span className="muted">declared only</span>}</td>
+                        <td>{usersOf(s.name, configs[i]?.data, s.role).join(", ") || <span className="muted">declared only</span>}</td>
                       </tr>
                     ))}
                   </tbody>

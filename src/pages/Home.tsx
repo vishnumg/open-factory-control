@@ -9,6 +9,7 @@ import { Link } from "react-router";
 import { useClient } from "../connection";
 import { isFinal, type DeliveryView, type TaskView } from "../api/types";
 import { QuestionCard, ReplyCard } from "../components/AnswerForm";
+import { SetupChecks } from "../components/SetupChecks";
 import {
   Ago,
   Empty,
@@ -144,6 +145,7 @@ export function Home() {
           <p>What needs you first, then everything ofrd is doing.</p>
         </div>
       </div>
+      <SetupChecks />
 
       <div className="tiles">
         <Link to="/tasks?view=list&show=blocked" className="tile">

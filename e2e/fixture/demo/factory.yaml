@@ -1,0 +1,10 @@
+# A small factory for the intent checks: no blueprint, no setup commands,
+# so a stub harness can run it in seconds.
+schemaVersion: "0.1"
+name: demo
+repositories: []
+workerDefaults:
+  harness:
+    type: claude-code
+    model: claude-sonnet-5-5
+  runner: box

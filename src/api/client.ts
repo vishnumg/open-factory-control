@@ -25,6 +25,7 @@ import type {
   SubmitTask,
   TaskView,
   VersionView,
+  SystemView,
 } from "./types";
 
 export interface Connection {
@@ -133,6 +134,10 @@ export class Client {
 
   factorySecrets(name: string): Promise<SecretStatus[]> {
     return this.call("GET", `/v1/factories/${seg(name)}/secrets`);
+  }
+
+  system(): Promise<SystemView> {
+    return this.call("GET", "/v1/system");
   }
 
   factoryConfig(name: string): Promise<FactoryConfig> {

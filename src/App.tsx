@@ -12,6 +12,7 @@ import { Task } from "./pages/Task";
 import { Tasks } from "./pages/Tasks";
 import { Automations } from "./pages/Automations";
 import { Integrations } from "./pages/Integrations";
+import { SlackSetup } from "./pages/SlackSetup";
 import { ActivityPage } from "./pages/Activity";
 import { Settings } from "./pages/Settings";
 import { Evaluation, Runners } from "./pages/NotYet";
@@ -66,9 +67,7 @@ function Sidebar() {
       <Item to="/factories">Factories</Item>
       <Item to="/automations">Automations</Item>
       <Item to="/integrations">Integrations</Item>
-      <Item to="/evaluation">Evaluation</Item>
       <div className="group">System</div>
-      <Item to="/sandboxes">Sandboxes</Item>
       <Item to="/secrets">Secrets</Item>
       <Item to="/activity">Activity</Item>
       <Item to="/settings">Settings</Item>
@@ -129,6 +128,7 @@ export function App() {
           <Route path="/automations/new" element={<AutomationEdit />} />
           <Route path="/automations/:factory/:name" element={<AutomationEdit />} />
           <Route path="/integrations" element={<Integrations />} />
+          <Route path="/integrations/slack/:factory" element={<SlackSetup />} />
           <Route path="/sandboxes" element={<Runners />} />
           <Route path="/runners" element={<Navigate to="/sandboxes" replace />} />
           <Route path="/secrets" element={<Secrets />} />

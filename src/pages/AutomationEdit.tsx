@@ -78,7 +78,12 @@ export function AutomationEdit() {
     queryFn: () => client.factoryFile(factory, path),
     enabled: !isNew && !!factory,
   });
-  const [form, setForm] = useState<AutomationForm | undefined>(isNew ? emptyAutomation() : undefined);
+  const [form, setForm] = useState<AutomationForm | undefined>(() => {
+    if (!isNew) return undefined;
+    const provider = search.get("provider") as Provider | null;
+    const event = provider && CATALOG[provider] ? Object.keys(CATALOG[provider].events)[0] : undefined;
+    return provider && event ? { ...emptyAutomation(), provider, event } : emptyAutomation();
+  });
   const [simple, setSimple] = useState(true);
   const [shown, setShown] = useState<string[]>([]);
   const [asking, setAsking] = useState(false);
