@@ -381,6 +381,7 @@ function WebhookRow({ f, name, sha256, onEdit }: { f: FactoryData; name: string;
           <SecretField
             compact
             name={w.secretName}
+            factory={f.name}
             status={f.secrets.find((s) => s.name === w.secretName)}
             generate
           />
@@ -530,6 +531,7 @@ export function Integrations() {
                   </div>
                   <SecretField
                     name={GITHUB_SECRET}
+                    factory={e.factory}
                     status={f?.secrets.find((s) => s.name === GITHUB_SECRET)}
                     label="the webhook's secret"
                     generate
