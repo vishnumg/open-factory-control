@@ -260,7 +260,7 @@ export interface FactoryChanges {
 /** Where a value comes from: the store ofrd reads. ofr never stores values. */
 export type SecretSource = "environment" | "infisical";
 /** Why a factory needs a secret: factory.yaml declares it, a harness logs in with it, or a forge clones with it. */
-export type SecretRole = "declared" | "harnessLogin" | "cloneToken";
+export type SecretRole = "declared" | "harnessLogin" | "cloneToken" | "registryCredential";
 
 export interface SecretStatus {
   name: string;
