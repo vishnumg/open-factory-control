@@ -34,8 +34,9 @@ export function Settings() {
           <p className="muted">{version.isError ? "ofrd is not answering." : "Checking…"}</p>
         )}
         <p className="hint" style={{ marginBottom: 0 }}>
-          ofrd's own settings live in <code>~/.config/ofr/ofrd.toml</code>; change them there and restart ofrd. Waiting
-          tasks survive a restart.
+          ofrd's own settings live in <code>~/.config/ofr/ofrd.toml</code>. Change them there, then run{" "}
+          <code>ofrd-service restart</code> (<code>ofrd-service status</code> and <code>ofrd-service logs</code> show how
+          it is doing). Waiting tasks survive a restart.
         </p>
       </section>
       <section className="card">

@@ -1,23 +1,16 @@
-// One secret: whether ofrd's secret store has a value, and when it has none,
-// where to set it. ofr only reads secrets, so the control centre never sends
-// or holds a value: values are set in the store ofrd reads (its environment
-// today), then ofrd is restarted.
+// One secret: whether ofrd can read it, and when it can't, the commands that
+// set it. ofr only reads secrets, so the control centre never sends or holds a
+// value: values go in ofrd's environment (ofrd-service's secrets file), then
+// ofrd restarts.
 
 import { useState } from "react";
 import type { SecretStatus } from "../api/types";
 import { randomSecret } from "../setup";
+import { Commands, NoService, RESTART } from "./Commands";
 
 export function SecretState({ s }: { s?: SecretStatus }) {
   if (!s?.set) return <span className="secret-missing">missing</span>;
   return <span className="secret-set" title="ofrd reads it from its environment.">set</span>;
-}
-
-function Copy({ text }: { text: string }) {
-  return (
-    <button type="button" className="link" onClick={() => navigator.clipboard?.writeText(text)}>
-      copy
-    </button>
-  );
 }
 
 export function SecretField({
@@ -27,6 +20,7 @@ export function SecretField({
   example,
   generate,
   compact,
+  notNeeded,
 }: {
   name: string;
   status?: SecretStatus;
@@ -37,29 +31,36 @@ export function SecretField({
   /** Offer a random value, for senders that take one (webhook signing keys). */
   generate?: boolean;
   compact?: boolean;
+  /** Missing, but another value does its job (another Claude login is set). */
+  notNeeded?: boolean;
 }) {
   const [suggested, setSuggested] = useState<string | undefined>();
-  const line = `export ${name}=${suggested ?? (example ? `'${example}'` : "'…'")}`;
+  const set = suggested ? `ofrd-service secret set ${name} '${suggested}'` : `ofrd-service secret set ${name}`;
   return (
     <div className={compact ? "secret-field compact" : "secret-field"}>
       <div className="row" style={{ gap: 8 }}>
         <code>{name}</code>
         {label && <span className="muted">{label}</span>}
-        <SecretState s={status} />
+        {notNeeded && !status?.set ? <span className="muted">not needed</span> : <SecretState s={status} />}
       </div>
-      {status && !status.set && (
+      {status && !status.set && !notNeeded && (
         <div className="hint" style={{ marginTop: 2 }}>
-          Set it where ofrd reads secrets (its environment), then restart ofrd:{" "}
-          <code style={{ overflowWrap: "anywhere" }}>{line}</code> <Copy text={line} />
+          Set it on ofrd's machine{!suggested && example ? ` (paste the ${example} value when asked)` : ""}, then restart
+          ofrd:
+          <Commands lines={[set, RESTART]} />
           {generate && !suggested && (
             <>
-              {" · "}
               <button type="button" className="link" onClick={() => setSuggested(randomSecret())}>
                 suggest a random value
               </button>
             </>
           )}
           {suggested && <div>Use the same value in the sender. This page forgets it when you leave.</div>}
+          {!compact && (
+            <div>
+              <NoService />
+            </div>
+          )}
         </div>
       )}
     </div>

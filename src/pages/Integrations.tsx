@@ -334,8 +334,8 @@ function WebhookEditor({
         Enabled
       </label>
       <p className="hint" style={{ margin: 0 }}>
-        The secret's value is the token or signing key the sender uses. Saving declares the name in factory.yaml; set the
-        value in ofrd's environment; the webhook's row shows whether it is set.
+        The secret's value is the token or signing key the sender uses. Saving declares the name in factory.yaml.
+        Set its value with the commands the webhook's row shows once it is saved.
       </p>
       {shown.length > 0 && (
         <ul className="error" role="alert">
@@ -609,8 +609,8 @@ export function Integrations() {
         )}
       </section>
       <p className="hint">
-        ofr only reads secrets: set each in ofrd's environment and restart ofrd. <Link to="/secrets">Secrets</Link> lists
-        every one and whether it is set.
+        ofr only reads secrets: set each with <code>ofrd-service secret set NAME</code>, then run{" "}
+        <code>ofrd-service restart</code>. <Link to="/secrets">Secrets</Link> lists every one and whether it is set.
       </p>
     </div>
   );

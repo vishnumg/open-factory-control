@@ -3,24 +3,29 @@
 
 import type { ReactNode } from "react";
 import { reach, useSystem } from "../setup";
+import { Commands, NoService, RESTART } from "./Commands";
 
 export function IngressHelp({ problem }: { problem?: "off" | "local" }) {
   if (problem === "off")
     return (
       <div className="callout">
-        ofrd is not listening for webhooks. Add these lines to <code>ofrd.toml</code> and restart ofrd, with the public
-        HTTPS address that forwards to it (a reverse proxy, or a tunnel such as{" "}
-        <code>cloudflared tunnel --url http://127.0.0.1:8088</code>):
+        ofrd is not listening for webhooks, and Slack and GitHub need a public HTTPS address that forwards to it. On a
+        laptop, a tunnel gives one; this turns on the ingress, starts the tunnel and writes its address to{" "}
+        <code>ofrd.toml</code>:
+        <Commands lines={["ofr-tunnel start --apply", RESTART]} />
+        On a server, put a reverse proxy in front instead, and set these in <code>ofrd.toml</code> before restarting:
         <pre>{`ingress_listen = "127.0.0.1:8088"\ningress_url = "https://<public address>"`}</pre>
+        <NoService />
       </div>
     );
   if (problem === "local")
     return (
       <div className="callout">
-        This address only works on ofrd's machine, so Slack and GitHub cannot reach it. Put a public HTTPS address in
-        front of ofrd's ingress (a reverse proxy, or a tunnel such as{" "}
-        <code>cloudflared tunnel --url http://127.0.0.1:8088</code>), set <code>ingress_url</code> in{" "}
-        <code>ofrd.toml</code> to it, and restart ofrd.
+        This address only works on ofrd's machine, so Slack and GitHub cannot reach it. On a laptop, a tunnel gives it a
+        public address and writes it to <code>ofrd.toml</code>:
+        <Commands lines={["ofr-tunnel start --apply", RESTART]} />
+        On a server, set <code>ingress_url</code> in <code>ofrd.toml</code> to the reverse proxy's public HTTPS address,
+        then run <code>{RESTART}</code>.
       </div>
     );
   return null;

@@ -49,8 +49,9 @@ export function Secrets() {
         <div>
           <h1>Secrets</h1>
           <p>
-            Every secret each factory's runs read, and whether ofrd's secret store (its environment) has it. ofr only reads
-            secrets: set a missing one where ofrd starts, then restart ofrd. Values never reach this page.
+            Every secret each factory's runs read, and whether ofrd has it in its environment. ofr only reads secrets: set
+            a missing one on ofrd's machine with <code>ofrd-service secret set NAME</code>, then run{" "}
+            <code>ofrd-service restart</code>. Values never reach this page.
           </p>
         </div>
         <select aria-label="Factory" value={only} onChange={(e) => setParams(e.target.value ? { factory: e.target.value } : {})}>
@@ -91,7 +92,12 @@ export function Secrets() {
                     {list.map((s) => (
                       <tr key={s.name}>
                         <td>
-                          <SecretField compact name={s.name} status={s} />
+                          <SecretField
+                            compact
+                            name={s.name}
+                            status={s}
+                            notNeeded={s.role === "harnessLogin" && list.some((x) => x.role === "harnessLogin" && x.set)}
+                          />
                         </td>
                         <td>{usersOf(s.name, configs[i]?.data, s.role).join(", ") || <span className="muted">declared only</span>}</td>
                       </tr>

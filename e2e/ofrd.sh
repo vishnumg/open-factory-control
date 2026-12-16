@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # (Re)start the intent checks' ofrd with the secrets in $E2E_DIR/secrets.env in
-# its environment: what a person does after setting a secret where ofrd starts.
+# its environment: what `ofrd-service restart` does after `ofrd-service secret set`.
 set -euo pipefail
 src="${OFR_SRC:?set OFR_SRC to an open-factory-runtime checkout}"
 work="${E2E_DIR:-/tmp/ofr-e2e}"

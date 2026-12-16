@@ -154,8 +154,8 @@ export function SlackSetup() {
             example="xoxb-…"
           />
           <p className="hint">
-            Copy each value from the app's settings into ofrd's environment and restart ofrd; this page sees only
-            whether each is set.
+            Copy each value from the app's settings with the commands above (each asks for the value), then restart ofrd
+            once. This page sees only whether each is set.
           </p>
           {!connected && <p className="hint">Add Slack to the factory first (step 1).</p>}
         </Step>

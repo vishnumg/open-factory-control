@@ -2,8 +2,9 @@
 // to do, from a fresh ofrd, until the real outcome happens (a task runs, a
 // Slack mention starts one). Everything is done in the UI except setting
 // secret values: ofr only reads secrets, so for each one the UI must say it is
-// missing and how to set it, then the check puts it in ofrd's environment and
-// restarts ofrd, as a person would. Events that Slack and GitHub would send are
+// missing with the commands to set it, then the check runs them (ofr's
+// scripts/ofrd-service, so OFR_SRC must have it) and restarts ofrd, as a
+// person would. Events that Slack and GitHub would send are
 // delivered to ofrd's ingress, signed with those secrets.
 //
 //   e2e/start.sh                 # fresh ofrd + Vite
@@ -20,6 +21,7 @@ const { chromium } = require("playwright");
 const UI = process.env.E2E_UI ?? "http://127.0.0.1:5175";
 const INGRESS = process.env.E2E_INGRESS ?? "http://127.0.0.1:8099";
 const DIR = process.env.E2E_DIR ?? "/tmp/ofr-e2e";
+const SRC = process.env.OFR_SRC ?? `${__dirname}/../../open-factory-runtime`;
 const SHOTS = process.env.E2E_SHOTS ?? `${DIR}/shots`;
 const FACTORY = "demo";
 const TIMEOUT = 90_000;
@@ -74,8 +76,9 @@ async function startedTask(source, after) {
 
 /**
  * Give ofrd a secret the way a person does once the UI says it is missing: the
- * page must show it missing with the line to set it, then the value goes in
- * ofrd's environment and ofrd restarts, and the page must show it set.
+ * page must show it missing with the commands to set it, then the person runs
+ * ofr's own `ofrd-service secret set` (into this run's secrets file) and
+ * restarts ofrd, and the page must show it set.
  * `value` undefined takes the value the page suggested (webhook secrets).
  */
 async function provide(page, name, value) {
@@ -83,12 +86,20 @@ async function provide(page, name, value) {
   await field.getByText("missing").waitFor();
   if (value === undefined) {
     await field.getByRole("button", { name: "suggest a random value" }).click();
-    const line = await field.locator("code", { hasText: `export ${name}=` }).innerText();
-    value = line.slice(`export ${name}=`.length);
+    const shown = await field.locator(".commands pre").innerText();
+    value = shown.match(new RegExp(`ofrd-service secret set ${name} '([^']+)'`))[1];
   } else {
-    await field.locator("code", { hasText: `export ${name}=` }).waitFor();
+    const shown = await field.locator(".commands pre").innerText();
+    if (!shown.includes(`ofrd-service secret set ${name}\n`) || !shown.includes("ofrd-service restart"))
+      throw new Error(`the commands for ${name} are not shown: ${shown}`);
   }
-  fs.appendFileSync(`${DIR}/secrets.env`, `${name}='${value}'\n`);
+  // Fed on stdin, as when the script asks for it.
+  execFileSync(`${SRC}/scripts/ofrd-service`, ["secret", "set", name], {
+    input: `${value}\n`,
+    env: { ...process.env, OFRD_ENV_FILE: `${DIR}/secrets.env` },
+    stdio: ["pipe", "ignore", "inherit"],
+  });
+  // ofrd-service restart needs systemd; ofrd.sh restarts this run's ofrd the same way.
   execFileSync(`${__dirname}/ofrd.sh`, { stdio: "inherit" });
   await until(`${name} to be set`, async () => (await api(`/v1/factories/${FACTORY}/secrets`)).find((s) => s.name === name)?.set);
   await page.reload();
@@ -124,7 +135,7 @@ const INTENTS = {
     await page.goto(`${UI}/`);
     await page.getByRole("region", { name: "Setup needed" }).waitFor();
     const setup = page.getByRole("region", { name: "Setup needed" });
-    await setup.locator("code", { hasText: "export CLAUDE_CODE_OAUTH_TOKEN=" }).waitFor();
+    await setup.locator(".commands pre", { hasText: "ofrd-service secret set CLAUDE_CODE_OAUTH_TOKEN" }).waitFor();
     fs.appendFileSync(`${DIR}/secrets.env`, "CLAUDE_CODE_OAUTH_TOKEN='stub-login-from-env'\n");
     execFileSync(`${__dirname}/ofrd.sh`, { stdio: "inherit" });
     await page.reload();
