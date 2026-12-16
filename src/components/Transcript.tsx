@@ -46,6 +46,8 @@ export function ActivityItem({ a }: { a: Activity }) {
       );
     case "setup_command":
       return <Fold title={`$ ${a.command} (exit ${a.exit_code})`} body={a.output ?? ""} error={a.exit_code !== 0} />;
+    case "egress_blocked":
+      return <div className="item meta bad">Egress blocked: {a.host} is not in the run's networkPolicy</div>;
     case "notice":
       return <div className="item meta">{a.message}</div>;
     case "harness_started":

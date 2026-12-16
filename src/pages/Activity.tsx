@@ -31,6 +31,8 @@ function summary(a: Item): string {
       return `${a.is_error ? "error" : "done"}${a.cost_usd !== undefined ? ` · $${a.cost_usd.toFixed(2)}` : ""}`;
     case "notice":
       return a.message;
+    case "egress_blocked":
+      return `egress blocked: ${a.host}`;
     case "message":
       return a.text.split("\n")[0];
     case "tool_call":
@@ -54,7 +56,8 @@ function bad(a: Item): boolean {
   return (
     (a.kind === "run_state" && (a.state === "FAILED" || a.state === "ERROR")) ||
     (a.kind === "result" && a.is_error) ||
-    (a.kind === "tool_result" && !!a.is_error)
+    (a.kind === "tool_result" && !!a.is_error) ||
+    a.kind === "egress_blocked"
   );
 }
 

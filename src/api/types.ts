@@ -182,6 +182,7 @@ export type ActivityKind =
   | { kind: "repo_checked_out"; repo: string; path: string; commit: string }
   | { kind: "setup_command"; command: string; exit_code: number; output?: string }
   | { kind: "notice"; message: string }
+  | { kind: "egress_blocked"; host: string }
   | { kind: "harness_started"; harness: string; model?: string; session?: string }
   | { kind: "message"; text: string }
   | { kind: "tool_call"; id: string; name: string; input: unknown }
@@ -259,7 +260,7 @@ export interface FactoryChanges {
 /** Where a value comes from: the store ofrd reads. ofr never stores values. */
 export type SecretSource = "environment" | "infisical";
 /** Why a factory needs a secret: factory.yaml declares it, a harness logs in with it, or a forge clones with it. */
-export type SecretRole = "declared" | "harnessLogin" | "cloneToken";
+export type SecretRole = "declared" | "harnessLogin" | "cloneToken" | "registryCredential";
 
 export interface SecretStatus {
   name: string;

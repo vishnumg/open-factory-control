@@ -19,6 +19,7 @@ export function usersOf(name: string, config: FactoryConfig | undefined, role?: 
   if (SLACK_SECRETS.includes(name)) out.push("Slack");
   if (role === "harnessLogin") out.push("Claude login (any one is enough)");
   if (role === "cloneToken") out.push("cloning private repositories");
+  if (role === "registryCredential") out.push("pulling a runner's private image");
   if (name === GITHUB_SECRET) out.push("GitHub events");
   for (const [w, spec] of Object.entries(config?.resolved.workers ?? {})) if (spec.secrets?.includes(name)) out.push(w);
   return out;

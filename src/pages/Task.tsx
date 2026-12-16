@@ -242,6 +242,13 @@ export function Conversation({ task, items }: { task: TaskView; items: Activity[
           </div>,
         );
         break;
+      case "egress_blocked":
+        out.push(
+          <div key={a.seq} className="meta-line bad">
+            egress blocked: {a.host} is not in the run's networkPolicy
+          </div>,
+        );
+        break;
       case "notice":
         out.push(
           <div key={a.seq} className="meta-line">
