@@ -182,6 +182,7 @@ export type ActivityKind =
   | { kind: "repo_checked_out"; repo: string; path: string; commit: string }
   | { kind: "setup_command"; command: string; exit_code: number; output?: string }
   | { kind: "notice"; message: string }
+  | { kind: "egress_blocked"; host: string }
   | { kind: "harness_started"; harness: string; model?: string; session?: string }
   | { kind: "message"; text: string }
   | { kind: "tool_call"; id: string; name: string; input: unknown }
