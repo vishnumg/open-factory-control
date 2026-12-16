@@ -10,6 +10,7 @@ import type {
   Activity,
   Answer,
   AutomationView,
+  BenchmarkRunView,
   DeliveryView,
   ErrorBody,
   FactoryChanges,
@@ -19,6 +20,9 @@ import type {
   FactoryView,
   FireAutomation,
   QuestionView,
+  ScoreRequest,
+  ScoreView,
+  StartBenchmark,
   RunState,
   SecretStatus,
   SendMessage,
@@ -193,6 +197,44 @@ export class Client {
       ? `/v1/tasks/${seg(task)}/gates/${seg(q.stage)}/${seg(q.gate)}`
       : `/v1/tasks/${seg(task)}/stages/${seg(q.stage)}/decision`;
     return this.call("POST", path, answer);
+  }
+
+  /** A task's scores, newest first. */
+  taskScores(task: string): Promise<ScoreView[]> {
+    return this.call("GET", `/v1/tasks/${seg(task)}/scores`);
+  }
+
+  /** Judge a task now with its factory's scorers, whatever their sampling rates. */
+  score(task: string, req: ScoreRequest = {}): Promise<ScoreView[]> {
+    return this.call("POST", `/v1/tasks/${seg(task)}/scores`, req);
+  }
+
+  /** A factory's latest scores, newest first. */
+  factoryScores(factory: string, q: { scorer?: string; failing?: boolean; limit?: number } = {}): Promise<ScoreView[]> {
+    const p = new URLSearchParams();
+    if (q.scorer) p.set("scorer", q.scorer);
+    if (q.failing) p.set("failing", "true");
+    p.set("limit", String(q.limit ?? 50));
+    return this.call("GET", `/v1/factories/${seg(factory)}/scores?${p}`);
+  }
+
+  startBenchmark(factory: string, suite: string, req: StartBenchmark = {}): Promise<BenchmarkRunView> {
+    return this.call("POST", `/v1/factories/${seg(factory)}/benchmarks/${seg(suite)}/runs`, req);
+  }
+
+  benchmarkRuns(factory?: string, limit = 50): Promise<BenchmarkRunView[]> {
+    const p = new URLSearchParams({ limit: String(limit) });
+    if (factory) p.set("factory", factory);
+    return this.call("GET", `/v1/benchmark-runs?${p}`);
+  }
+
+  benchmarkRun(id: string): Promise<BenchmarkRunView> {
+    return this.call("GET", `/v1/benchmark-runs/${seg(id)}`);
+  }
+
+  /** No more trials start; running ones are cancelled. */
+  cancelBenchmark(id: string): Promise<BenchmarkRunView> {
+    return this.call("POST", `/v1/benchmark-runs/${seg(id)}/cancel`);
   }
 
   /**

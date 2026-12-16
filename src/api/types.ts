@@ -74,6 +74,8 @@ export interface RunView {
   result?: string;
   costUsd?: number;
   stage?: string;
+  /** Set on a judge run: the scorer's name. It judges its parent run and never changes the task's state. */
+  scorer?: string;
 }
 
 /** A blueprint gate, the missing decision when no edge held, or the foreman's "your turn". */
@@ -110,6 +112,8 @@ export interface TaskView {
   stageDisplay?: string;
   questions?: QuestionView[];
   trigger?: TriggerView;
+  /** Set on a benchmark trial's task. */
+  trial?: TrialRef;
 }
 
 export interface TriggerSummary {
@@ -176,7 +180,7 @@ export interface ErrorBody {
 
 /** What happened. Kinds this app does not know yet are shown as their name. */
 export type ActivityKind =
-  | { kind: "task_submitted"; target: Target; prompt: string; trigger?: TriggerView }
+  | { kind: "task_submitted"; target: Target; prompt: string; trigger?: TriggerView; trial?: TrialRef }
   | { kind: "run_state"; worker: string; state: RunState; parent?: string; reason?: string }
   | { kind: "sandbox_ready"; runner: string; image: string }
   | { kind: "repo_checked_out"; repo: string; path: string; commit: string }
@@ -213,6 +217,16 @@ export type ActivityKind =
       turns?: number;
       duration_ms?: number;
     }
+  | {
+      kind: "score_recorded";
+      scorer: string;
+      unit: ScoreUnit;
+      label: string;
+      score: number;
+      passed: boolean;
+      reasoning?: string;
+    }
+  | { kind: "scoring_failed"; scorer: string; unit: ScoreUnit; error: string }
   | { kind: "other"; [field: string]: unknown };
 
 export type Activity = {
@@ -290,7 +304,11 @@ export interface SystemView {
   ingressLocalOnly?: boolean;
   /** The secret store ofrd reads after its environment, when one is configured. */
   secretStore?: SecretStoreView;
+  /** Where ofrd exports traces (and, for Langfuse, scores), when it does. */
+  telemetry?: TelemetryView;
 }
+
+export type TelemetryView = { type: "langfuse"; url: string } | { type: "otlp"; endpoint: string };
 
 /** One run spec as `ofr config` resolves it. */
 export interface RunSpecView {
@@ -315,5 +333,102 @@ export interface FactoryConfig {
     workers: Record<string, RunSpecView>;
     stages: Record<string, RunSpecView>;
     automations?: Record<string, RunSpecView>;
+    /** Scorers by name: their judges' settings. */
+    scorers?: Record<string, RunSpecView>;
+    /** `SUITE/correctness` and `SUITE/CONFIGURATION/WORKER`. */
+    benchmarks?: Record<string, RunSpecView>;
   };
+}
+
+// Evaluation (§5.7 scorers, §5.8 benchmarks).
+
+/** What one score judged: a worker's run, one visit to a stage, or the whole task. */
+export type ScoreUnit =
+  | { kind: "run"; run: string }
+  | { kind: "stage"; stage: string; run: string; finished: number }
+  | { kind: "task" };
+
+/** `pending` while the judge works; `error` means no verdict, never a fail. */
+export type ScoreStatus = "pending" | "done" | "error";
+
+export interface ScoreView {
+  task: string;
+  factory: string;
+  scorer: string;
+  unit: ScoreUnit;
+  status: ScoreStatus;
+  label?: string;
+  score?: number;
+  /** score >= the scorer's passingScore. */
+  passed?: boolean;
+  reasoning?: string;
+  error?: string;
+  scorerRun?: string;
+  costUsd?: number;
+  createdAt: string;
+  finishedAt?: string;
+}
+
+export interface ScoreRequest {
+  run?: string;
+  scorer?: string;
+}
+
+export interface TrialRef {
+  benchmarkRun: string;
+  suite: string;
+  configuration: string;
+  task: string;
+}
+
+export interface StartBenchmark {
+  configurations?: string[];
+  tasks?: string[];
+  parallel?: number;
+}
+
+export interface TrialView {
+  configuration: string;
+  taskSlug: string;
+  title: string;
+  task?: string;
+  state: RunState;
+  correct?: boolean;
+  scores?: ScoreView[];
+  costUsd?: number;
+  judgeCostUsd?: number;
+  durationMs?: number;
+}
+
+export interface ScorerAverage {
+  scorer: string;
+  average: number;
+  count: number;
+}
+
+export interface ConfigurationSummary {
+  configuration: string;
+  trials: number;
+  finished: number;
+  correct: number;
+  judged: number;
+  scoringErrors: number;
+  scorers: ScorerAverage[];
+  avgCostUsd?: number;
+  avgDurationMs?: number;
+  totalCostUsd: number;
+}
+
+export interface BenchmarkRunView {
+  id: string;
+  factory: string;
+  suite: string;
+  suiteSlug: string;
+  target: Target;
+  parallel: number;
+  state: RunState;
+  createdAt: string;
+  finishedAt?: string;
+  trials: TrialView[];
+  summary: ConfigurationSummary[];
 }

@@ -8,12 +8,14 @@ import { Link, useParams } from "react-router";
 import { useAnswerer, useClient } from "../connection";
 import { isFinal, type Activity, type QuestionView, type RunView, type TaskView } from "../api/types";
 import { QuestionCard } from "../components/AnswerForm";
+import { unitText, verdict } from "../evaluation";
 import { ActivityItem, endedBy } from "../components/Transcript";
 import {
   Ago,
   ErrorText,
   StateBadge,
   cost,
+  firstLine,
   isConversation,
   kindOf,
   money,
@@ -133,6 +135,9 @@ function Agent({ who, children }: { who: string; children: ReactNode }) {
 /** The conversation, built from the activity stream. */
 export function Conversation({ task, items }: { task: TaskView; items: Activity[] }) {
   const workerOf = new Map(task.runs.map((r) => [r.id, r.worker]));
+  // A judge's own work shows when its run is picked; its verdict shows as a score line.
+  const judges = new Set(task.runs.filter((r) => r.scorer).map((r) => r.id));
+  if (judges.size && !items.every((a) => a.run && judges.has(a.run))) items = items.filter((a) => !a.run || !judges.has(a.run));
   const questions = new Map<string, QuestionView>((task.questions ?? []).map((q) => [q.id, q]));
   const out: ReactNode[] = [
     <div key="prompt" className="bubble-you">
@@ -239,6 +244,24 @@ export function Conversation({ task, items }: { task: TaskView; items: Activity[
           <div key={a.seq} className={a.state === "FAILED" || a.state === "ERROR" ? "meta-line bad" : "meta-line"}>
             {a.worker} {a.state.toLowerCase()}
             {a.reason && `: ${a.reason}`}
+          </div>,
+        );
+        break;
+      case "score_recorded":
+        out.push(
+          <div key={a.seq} className="score-line">
+            <span>
+              {a.scorer} on {unitText(a, task.runs)}:
+            </span>
+            <span className={`badge ${a.passed ? "state-succeeded" : "state-failed"}`}>{a.label}</span>
+            {a.reasoning && <span>{firstLine(a.reasoning, 120)}</span>}
+          </div>,
+        );
+        break;
+      case "scoring_failed":
+        out.push(
+          <div key={a.seq} className="meta-line">
+            {a.scorer} could not judge {unitText(a, task.runs)}: {a.error}
           </div>,
         );
         break;
@@ -398,8 +421,12 @@ export function Task() {
   const reply = openReply(t);
   const conversation = isConversation(t, factories.data?.find((f) => f.name === t.factory)?.foreman);
   const shown = run ? items.filter((a) => a.run === run || (!a.run && run === t.runs[0]?.id)) : items;
+  // The session is the work's: judges' runs have their own model and sandbox.
+  const judges = new Set(t.runs.filter((r) => r.scorer).map((r) => r.id));
   const last = <K extends Activity["kind"]>(kind: K) =>
-    [...items].reverse().find((a) => a.kind === kind) as Extract<Activity, { kind: K }> | undefined;
+    [...items].reverse().find((a) => a.kind === kind && !(a.run && judges.has(a.run))) as
+      | Extract<Activity, { kind: K }>
+      | undefined;
   const session = last("harness_started");
   const sandbox = last("sandbox_ready");
   const workspace = last("repo_checked_out");
@@ -451,6 +478,18 @@ export function Task() {
                   <dd>
                     {t.trigger.automation}
                     {t.trigger.event ? ` (${t.trigger.provider} ${t.trigger.event})` : ""}
+                  </dd>
+                </>
+              )}
+              {t.trial && (
+                <>
+                  <dt>Benchmark</dt>
+                  <dd>
+                    <Link to={`/evaluation/benchmarks/${t.trial.benchmarkRun}`}>{t.trial.suite}</Link>
+                    <span className="muted">
+                      {" "}
+                      · {t.trial.task} × {t.trial.configuration}
+                    </span>
                   </dd>
                 </>
               )}
@@ -508,7 +547,7 @@ export function Task() {
               {ordered(t.runs).map(({ run: r, depth }) => (
                 <li key={r.id} style={{ paddingLeft: `${depth}rem` }}>
                   <button type="button" className={run === r.id ? "run active" : "run"} onClick={() => setRun(r.id)}>
-                    {r.worker} <StateBadge state={r.state} />
+                    {r.scorer ? `judge: ${r.scorer}` : r.worker} <StateBadge state={r.state} />
                     {r.stage && <span className="muted"> {r.stage}</span>}
                     {r.costUsd !== undefined && <span className="muted"> {money(r.costUsd)}</span>}
                   </button>
@@ -517,6 +556,8 @@ export function Task() {
               ))}
             </ul>
           </section>
+
+          <Scores task={t} />
 
           <section className="panel">
             <h2>Session</h2>
@@ -559,5 +600,66 @@ export function Task() {
         </aside>
       </div>
     </div>
+  );
+}
+
+/** The task's verdicts, and judging it now with every scorer that covers its work. */
+function Scores({ task }: { task: TaskView }) {
+  const client = useClient();
+  const qc = useQueryClient();
+  const judging = task.runs.some((r) => r.scorer && !isFinal(r.state));
+  const scores = useQuery({
+    queryKey: ["scores", "task", task.id, task.runs.length],
+    queryFn: () => client.taskScores(task.id),
+    refetchInterval: (q) => (judging || q.state.data?.some((s) => s.status === "pending") ? 2000 : false),
+  });
+  const score = useMutation({
+    mutationFn: () => client.score(task.id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["scores"] });
+      qc.invalidateQueries({ queryKey: ["tasks"] });
+    },
+  });
+  const list = scores.data ?? [];
+  const judgedWork = task.runs.some((r) => !r.scorer && isFinal(r.state));
+  return (
+    <section className="panel">
+      <h2>Scores</h2>
+      {list.length === 0 ? (
+        <p className="muted" style={{ margin: "0 0 8px" }}>
+          {score.isSuccess && score.data.length === 0 ? "No scorer covers this task's work." : "Not judged."}
+        </p>
+      ) : (
+        <ul className="scores">
+          {list.map((s) => {
+            const v = verdict(s);
+            return (
+              <li key={`${s.scorer}/${JSON.stringify(s.unit)}`}>
+                <span className={`badge ${v.cls}`}>{v.text}</span> <b>{s.scorer}</b>{" "}
+                <span className="muted">
+                  {unitText(s, task.runs)}
+                  {s.costUsd !== undefined && ` · ${money(s.costUsd)}`}
+                </span>
+                {(s.reasoning || s.error) && <div className="reason">{s.reasoning ?? s.error}</div>}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {judgedWork && (
+        <div className="actions" style={{ marginBottom: 0 }}>
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => score.mutate()}
+            disabled={score.isPending || judging}
+            title="Judge the task with every scorer that covers its work, whatever their sampling rates. A new verdict replaces the earlier one."
+          >
+            {judging ? "Judging…" : "Score now"}
+          </button>
+        </div>
+      )}
+      <ErrorText error={score.error ?? scores.error} />
+    </section>
   );
 }
