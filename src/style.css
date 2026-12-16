@@ -1182,3 +1182,19 @@ a.button {
 .setup-card {
   border-left: 3px solid var(--need);
 }
+.commands {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 4px 0;
+}
+.commands pre {
+  flex: 1;
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--bg);
+  border: 1px solid var(--line, rgba(127,127,127,.25));
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}

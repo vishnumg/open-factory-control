@@ -6,7 +6,8 @@
 # ofrd runs from OFR_SRC's debug build with the conformance suite's stub
 # harness (`stub-claude`), so tasks run in Docker in seconds without a real
 # Claude login. Its environment starts with no secrets; the checks add each
-# one to $E2E_DIR/secrets.env and restart ofrd (e2e/ofrd.sh), as a person
+# one to $E2E_DIR/secrets.env with ofr's scripts/ofrd-service and restart
+# ofrd (e2e/ofrd.sh), as a person
 # would after the UI says it is missing. The ingress listens on 127.0.0.1:8099 behind a
 # made-up public URL, and the checks deliver events to it directly.
 set -euo pipefail

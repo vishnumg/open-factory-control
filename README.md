@@ -48,7 +48,10 @@ preserves comments and key order.
    api_cors_origins = ["http://localhost:8080"]
    ```
 
-   Start `ofrd` with a token in its environment:
+   Start `ofrd` with a token in its environment (or, under ofr's
+   `scripts/ofrd-service`, `ofrd-service secret set OFRD_API_TOKEN` and
+   `ofrd-service restart`; the control centre shows these commands wherever a
+   change needs a restart):
 
    ```sh
    export OFRD_API_TOKEN=$(openssl rand -hex 32)
@@ -105,8 +108,9 @@ empty on the connect page.
 outcome happens: a first task runs with a Claude login; a Slack mention starts a
 task; a GitHub issue event, a custom webhook and a schedule each start one.
 Everything is done in the UI except setting secret values, since ofr only reads
-secrets: for each one the UI must say it is missing and how to set it, then the
-check adds it to `ofrd`'s environment and restarts `ofrd` (`e2e/ofrd.sh`). Events
+secrets: for each one the UI must say it is missing and show the commands to set
+it, then the check runs ofr's `scripts/ofrd-service secret set` (so `OFR_SRC` needs
+it) and restarts `ofrd` (`e2e/ofrd.sh`). Events
 Slack and GitHub would send are signed with those secrets and delivered to `ofrd`'s
 ingress.
 
