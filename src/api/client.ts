@@ -136,15 +136,6 @@ export class Client {
     return this.call("GET", `/v1/factories/${seg(name)}/secrets`);
   }
 
-  /** Store a value in ofrd. ofrd's environment still wins; the value is never returned. */
-  setSecret(factory: string, name: string, value: string): Promise<SecretStatus> {
-    return this.call("PUT", `/v1/factories/${seg(factory)}/secrets/${seg(name)}`, { value });
-  }
-
-  removeSecret(factory: string, name: string): Promise<SecretStatus> {
-    return this.call("DELETE", `/v1/factories/${seg(factory)}/secrets/${seg(name)}`);
-  }
-
   system(): Promise<SystemView> {
     return this.call("GET", "/v1/system");
   }

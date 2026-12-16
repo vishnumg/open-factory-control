@@ -335,7 +335,7 @@ function WebhookEditor({
       </label>
       <p className="hint" style={{ margin: 0 }}>
         The secret's value is the token or signing key the sender uses. Saving declares the name in factory.yaml; set the
-        value on the webhook's row once it is added.
+        value in ofrd's environment; the webhook's row shows whether it is set.
       </p>
       {shown.length > 0 && (
         <ul className="error" role="alert">
@@ -380,7 +380,6 @@ function WebhookRow({ f, name, sha256, onEdit }: { f: FactoryData; name: string;
         {w && (
           <SecretField
             compact
-            factory={f.name}
             name={w.secretName}
             status={f.secrets.find((s) => s.name === w.secretName)}
             generate
@@ -506,8 +505,8 @@ export function Integrations() {
         <h2 style={{ margin: 0, fontSize: 16 }}>GitHub</h2>
         <p className="hint" style={{ margin: "2px 0 10px" }}>
           Issues, pull requests, pushes and CI start tasks through automations with a GitHub trigger. For each factory:
-          generate the webhook secret here and copy it, then add a webhook on the repository (or organization) with the
-          address below, content type <code>application/json</code>, and that secret.
+          choose a webhook secret and give it to ofrd as <code>{GITHUB_SECRET}</code>, then add a webhook on the repository
+          (or organization) with the address below, content type <code>application/json</code>, and the same secret.
         </p>
         {github.endpoints.length === 0 ? (
           <Empty>
@@ -530,7 +529,6 @@ export function Integrations() {
                     </span>
                   </div>
                   <SecretField
-                    factory={e.factory}
                     name={GITHUB_SECRET}
                     status={f?.secrets.find((s) => s.name === GITHUB_SECRET)}
                     label="the webhook's secret"
@@ -611,8 +609,8 @@ export function Integrations() {
         )}
       </section>
       <p className="hint">
-        Values you set here are kept by ofrd for that factory only and never shown again; a value in ofrd's environment
-        wins. <Link to="/secrets">Secrets</Link> lists them all.
+        ofr only reads secrets: set each in ofrd's environment and restart ofrd. <Link to="/secrets">Secrets</Link> lists
+        every one and whether it is set.
       </p>
     </div>
   );

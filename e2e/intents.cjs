@@ -1,8 +1,10 @@
 // Intent checks: each walks one thing a person comes to the control centre
-// to do, through the UI only, from a fresh ofrd, until the real outcome
-// happens (a task runs, a Slack mention starts one). A step that needs
-// anything outside the UI fails the check. Events that Slack and GitHub would
-// send are delivered to ofrd's ingress, signed with the secrets set in the UI.
+// to do, from a fresh ofrd, until the real outcome happens (a task runs, a
+// Slack mention starts one). Everything is done in the UI except setting
+// secret values: ofr only reads secrets, so for each one the UI must say it is
+// missing and how to set it, then the check puts it in ofrd's environment and
+// restarts ofrd, as a person would. Events that Slack and GitHub would send are
+// delivered to ofrd's ingress, signed with those secrets.
 //
 //   e2e/start.sh                 # fresh ofrd + Vite
 //   node e2e/intents.cjs         # all intents, in order
@@ -12,6 +14,7 @@
 
 const crypto = require("node:crypto");
 const fs = require("node:fs");
+const { execFileSync } = require("node:child_process");
 const { chromium } = require("playwright");
 
 const UI = process.env.E2E_UI ?? "http://127.0.0.1:5175";
@@ -69,24 +72,31 @@ async function startedTask(source, after) {
   return ran(d.started[0].task);
 }
 
-/** Fill a write-only secret field on the current page and save it. */
-async function setSecret(page, name, value) {
-  const input = page.getByLabel(`Value for ${name}`);
-  await input.fill(value);
-  await input.locator("xpath=ancestor::form[1]").getByRole("button", { name: "Save" }).click();
-  await until(`${name} to be set`, async () => {
-    const list = await api(`/v1/factories/${FACTORY}/secrets`);
-    return list.find((s) => s.name === name)?.set;
-  });
-}
-
-/** Generate a secret in its field, read it before saving (as a person copies it), and save. */
-async function generateSecret(page, name) {
-  const form = page.getByLabel(`Value for ${name}`).locator("xpath=ancestor::form[1]");
-  await form.getByRole("button", { name: "Generate" }).click();
-  const value = await page.getByLabel(`Value for ${name}`).inputValue();
-  await form.getByRole("button", { name: "Save" }).click();
+/**
+ * Give ofrd a secret the way a person does once the UI says it is missing: the
+ * page must show it missing with the line to set it, then the value goes in
+ * ofrd's environment and ofrd restarts, and the page must show it set.
+ * `value` undefined takes the value the page suggested (webhook secrets).
+ */
+async function provide(page, name, value) {
+  const field = page.locator(".secret-field", { has: page.locator("code", { hasText: new RegExp(`^${name}$`) }) }).first();
+  await field.getByText("missing").waitFor();
+  if (value === undefined) {
+    await field.getByRole("button", { name: "suggest a random value" }).click();
+    const line = await field.locator("code", { hasText: `export ${name}=` }).innerText();
+    value = line.slice(`export ${name}=`.length);
+  } else {
+    await field.locator("code", { hasText: `export ${name}=` }).waitFor();
+  }
+  fs.appendFileSync(`${DIR}/secrets.env`, `${name}='${value}'\n`);
+  execFileSync(`${__dirname}/ofrd.sh`, { stdio: "inherit" });
   await until(`${name} to be set`, async () => (await api(`/v1/factories/${FACTORY}/secrets`)).find((s) => s.name === name)?.set);
+  await page.reload();
+  await page
+    .locator(".secret-field", { has: page.locator("code", { hasText: new RegExp(`^${name}$`) }) })
+    .first()
+    .getByText("set", { exact: true })
+    .waitFor();
   return value;
 }
 
@@ -113,8 +123,13 @@ const INTENTS = {
 
     await page.goto(`${UI}/`);
     await page.getByRole("region", { name: "Setup needed" }).waitFor();
-    await setSecret(page, "CLAUDE_CODE_OAUTH_TOKEN", "stub-login-from-the-ui");
-    await page.getByRole("region", { name: "Setup needed" }).waitFor({ state: "detached" });
+    const setup = page.getByRole("region", { name: "Setup needed" });
+    await setup.locator("code", { hasText: "export CLAUDE_CODE_OAUTH_TOKEN=" }).waitFor();
+    fs.appendFileSync(`${DIR}/secrets.env`, "CLAUDE_CODE_OAUTH_TOKEN='stub-login-from-env'\n");
+    execFileSync(`${__dirname}/ofrd.sh`, { stdio: "inherit" });
+    await page.reload();
+    await page.getByRole("heading", { name: "Home" }).waitFor();
+    await until("Setup needed to go", async () => (await setup.count()) === 0);
 
     await page.goto(`${UI}/new`);
     // The stub harness prints the login's shape, which shows the value set above reached the run.
@@ -122,7 +137,7 @@ const INTENTS = {
     await page.getByRole("button", { name: "Start" }).click();
     await page.waitForURL(/\/tasks\//);
     await ran(page.url().split("/tasks/")[1]);
-    await page.locator(".bubble-agent", { hasText: "CLAUDE_CODE_OAUTH_TOKEN has 22 chars, ends -ui" }).first().waitFor({ timeout: TIMEOUT });
+    await page.locator(".bubble-agent", { hasText: "CLAUDE_CODE_OAUTH_TOKEN has 19 chars, ends env" }).first().waitFor({ timeout: TIMEOUT });
   },
 
   /** B. Connect Slack so a mention starts a task, using only the setup page. */
@@ -132,15 +147,14 @@ const INTENTS = {
     await page.getByRole("button", { name: "Connect" }).click();
     await page.waitForURL(/\/integrations\/slack\//);
     await page.getByRole("button", { name: "Add Slack" }).click();
-    await page.getByLabel("Value for SLACK_SIGNING_SECRET").waitFor();
+    await page.getByText("factory.yaml has the slack integration").waitFor();
     const link = await page.getByRole("link", { name: "Create the app in Slack" }).getAttribute("href");
     if (!link.startsWith("https://api.slack.com/apps?new_app=1&manifest_json=")) throw new Error(`app link: ${link}`);
     const url = await page.locator("code", { hasText: "/hooks/demo/integrations/slack" }).first().innerText();
     if (!url.startsWith("https://")) throw new Error(`the request URL is not public: ${url}`);
 
-    const signing = "slack-signing-secret-e2e";
-    await setSecret(page, "SLACK_SIGNING_SECRET", signing);
-    await setSecret(page, "SLACK_BOT_TOKEN", "xoxb-e2e-bot-token");
+    const signing = await provide(page, "SLACK_SIGNING_SECRET", "slack-signing-secret-e2e");
+    await provide(page, "SLACK_BOT_TOKEN", "xoxb-e2e-bot-token");
 
     // Slack checks the request URL when it is saved (step 5).
     const check = JSON.stringify({ type: "url_verification", challenge: "c-123", token: "t" });
@@ -171,7 +185,7 @@ const INTENTS = {
   async github(page) {
     await newAutomation(page, { name: "gh-issues", provider: "github", event: "issue_created", prompt: "say: an issue arrived" });
     await page.goto(`${UI}/integrations`);
-    const secret = await generateSecret(page, "GITHUB_WEBHOOK_SECRET");
+    const secret = await provide(page, "GITHUB_WEBHOOK_SECRET");
     const url = await page.locator("code", { hasText: "/hooks/demo/forges/github" }).first().innerText();
     if (!url.startsWith("https://")) throw new Error(`payload URL is not public: ${url}`);
 
@@ -198,8 +212,8 @@ const INTENTS = {
     await page.getByPlaceholder("ci-alerts").fill("ci");
     await page.getByPlaceholder("CI_WEBHOOK_SECRET").fill("CI_WEBHOOK_SECRET");
     await page.getByRole("button", { name: "Add webhook" }).last().click();
-    await page.getByLabel("Value for CI_WEBHOOK_SECRET").waitFor({ timeout: TIMEOUT });
-    const token = await generateSecret(page, "CI_WEBHOOK_SECRET");
+    await page.locator("code", { hasText: /^CI_WEBHOOK_SECRET$/ }).first().waitFor({ timeout: TIMEOUT });
+    const token = await provide(page, "CI_WEBHOOK_SECRET");
     await newAutomation(page, { name: "ci-failed", provider: "webhook", webhook: "ci", prompt: "say: CI said something" });
 
     const after = new Date(Date.now() - 1000).toISOString();

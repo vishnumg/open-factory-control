@@ -49,8 +49,8 @@ export function Secrets() {
         <div>
           <h1>Secrets</h1>
           <p>
-            Factories declare secret names in factory.yaml. Set a value here and ofrd keeps it for that factory only; a value
-            in ofrd's environment wins. The control centre never sees a value after you save it.
+            Every secret each factory's runs read, and whether ofrd's secret store (its environment) has it. ofr only reads
+            secrets: set a missing one where ofrd starts, then restart ofrd. Values never reach this page.
           </p>
         </div>
         <select aria-label="Factory" value={only} onChange={(e) => setParams(e.target.value ? { factory: e.target.value } : {})}>
@@ -91,7 +91,7 @@ export function Secrets() {
                     {list.map((s) => (
                       <tr key={s.name}>
                         <td>
-                          <SecretField compact factory={n} name={s.name} status={s} />
+                          <SecretField compact name={s.name} status={s} />
                         </td>
                         <td>{usersOf(s.name, configs[i]?.data, s.role).join(", ") || <span className="muted">declared only</span>}</td>
                       </tr>

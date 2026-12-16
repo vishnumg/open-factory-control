@@ -5,8 +5,9 @@
 #
 # ofrd runs from OFR_SRC's debug build with the conformance suite's stub
 # harness (`stub-claude`), so tasks run in Docker in seconds without a real
-# Claude login. Its environment holds no secrets: every value the checks need
-# is set through the UI. The ingress listens on 127.0.0.1:8099 behind a
+# Claude login. Its environment starts with no secrets; the checks add each
+# one to $E2E_DIR/secrets.env and restart ofrd (e2e/ofrd.sh), as a person
+# would after the UI says it is missing. The ingress listens on 127.0.0.1:8099 behind a
 # made-up public URL, and the checks deliver events to it directly.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -26,9 +27,8 @@ default_image = "ubuntu:24.04"
 ingress_listen = "127.0.0.1:8099"
 ingress_url = "https://ofr-e2e.example.com"
 TOML
-env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_API_KEY -u GITHUB_TOKEN \
-  "$src/target/debug/ofrd" --config "$work/ofrd.toml" > "$work/ofrd.log" 2>&1 &
-for _ in $(seq 50); do [ -S "$work/ofrd.sock" ] && break; sleep 0.2; done
+# Nothing in its environment: the checks add secrets as a person would.
+OFR_SRC="$src" E2E_DIR="$work" "$here/ofrd.sh"
 cd "$here/.."
 OFR_SOCKET="$work/ofrd.sock" npx vite --host 127.0.0.1 --port "$port" --strictPort > "$work/vite.log" 2>&1 &
 for _ in $(seq 50); do curl -sf "http://127.0.0.1:$port/" >/dev/null && break; sleep 0.2; done

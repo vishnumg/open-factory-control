@@ -1,6 +1,6 @@
 // What stops a factory from running at all, on Home: no Claude login, or
-// declared secrets with no value. Each comes with the field that fixes it or
-// a link to where it is fixed.
+// declared secrets with no value. Each says where to set it; values never
+// pass through the control centre.
 
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
@@ -38,13 +38,12 @@ export function SetupChecks() {
             <>
               <div>
                 Runs have no Claude login, so claude reports "Not logged in". Run <code>claude setup-token</code> on any
-                machine and paste the token:
+                machine and give ofrd the token:
               </div>
               <SecretField
-                factory={p.name}
                 name="CLAUDE_CODE_OAUTH_TOKEN"
                 status={p.list.find((s) => s.name === "CLAUDE_CODE_OAUTH_TOKEN")}
-                placeholder="sk-ant-oat01-…"
+                example="sk-ant-oat01-…"
               />
             </>
           )}

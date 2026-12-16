@@ -1,25 +1,14 @@
-// What setup flows share: ofrd's outside address, setting secrets, and the
-// Slack app manifest. A setup step is done only when ofrd says so (a secret
+// What setup flows share: ofrd's outside address, which secrets are missing,
+// and the Slack app manifest. A setup step is done only when ofrd says so (a secret
 // is set, a delivery arrived), never because the UI wrote a file.
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useClient } from "./connection";
 import type { SecretStatus, SystemView } from "./api/types";
 
 export function useSystem() {
   const client = useClient();
   return useQuery({ queryKey: ["system"], queryFn: () => client.system(), staleTime: 60_000 });
-}
-
-/** Store (`value`) or remove (`undefined`) a factory's secret. */
-export function useSetSecret(factory: string) {
-  const client = useClient();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ name, value }: { name: string; value?: string }) =>
-      value === undefined ? client.removeSecret(factory, name) : client.setSecret(factory, name, value),
-    onSettled: () => qc.invalidateQueries({ queryKey: ["secrets"] }),
-  });
 }
 
 /** Where a webhook path is reached from outside, and what stops senders reaching it. */
