@@ -9,6 +9,7 @@ import type { FactoryConfig, SecretRole, SecretStatus } from "../api/types";
 import { Empty, ErrorText } from "../components/bits";
 import { SecretField } from "../components/SecretField";
 import { GITHUB_SECRET, SLACK_SECRETS } from "../edit";
+import { useSystem } from "../setup";
 
 const q = encodeURIComponent;
 
@@ -32,6 +33,7 @@ export function Secrets() {
   const secrets = useQueries({
     queries: names.map((n) => ({ queryKey: ["secrets", n], queryFn: () => client.factorySecrets(n), refetchInterval: 30_000 })),
   });
+  const store = useSystem().data?.secretStore;
   const configs = useQueries({
     queries: names.map((n) => ({ queryKey: ["config", n], queryFn: () => client.factoryConfig(n) })),
   });
@@ -48,11 +50,20 @@ export function Secrets() {
       <div className="page-head">
         <div>
           <h1>Secrets</h1>
-          <p>
-            Every secret each factory's runs read, and whether ofrd has it in its environment. ofr only reads secrets: set
-            a missing one on ofrd's machine with <code>ofrd-service secret set NAME</code>, then run{" "}
-            <code>ofrd-service restart</code>. Values never reach this page.
-          </p>
+          {store ? (
+            <p>
+              Every secret each factory's runs read, and whether ofrd has it, from its environment or from Infisical
+              (project <code>{store.projectId}</code>, environment <code>{store.environment}</code>, folder{" "}
+              <code>{store.path}</code>). ofr only reads secrets: add a missing one in Infisical and ofrd reads it within
+              15 seconds. Values never reach this page.
+            </p>
+          ) : (
+            <p>
+              Every secret each factory's runs read, and whether ofrd has it in its environment. ofr only reads secrets:
+              set a missing one on ofrd's machine with <code>ofrd-service secret set NAME</code>, then run{" "}
+              <code>ofrd-service restart</code>. Values never reach this page.
+            </p>
+          )}
         </div>
         <select aria-label="Factory" value={only} onChange={(e) => setParams(e.target.value ? { factory: e.target.value } : {})}>
           <option value="">All factories</option>
@@ -96,6 +107,7 @@ export function Secrets() {
                             compact
                             name={s.name}
                             status={s}
+                            factory={n}
                             notNeeded={s.role === "harnessLogin" && list.some((x) => x.role === "harnessLogin" && x.set)}
                           />
                         </td>

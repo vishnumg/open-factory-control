@@ -144,18 +144,21 @@ export function SlackSetup() {
         <Step n={4} done={secretsSet} title="Give ofrd the app's two secrets">
           <SecretField
             name="SLACK_SIGNING_SECRET"
+            factory={factory}
             status={status("SLACK_SIGNING_SECRET")}
             label="Basic Information › App Credentials › Signing Secret"
           />
           <SecretField
             name="SLACK_BOT_TOKEN"
+            factory={factory}
             status={status("SLACK_BOT_TOKEN")}
             label="OAuth & Permissions › Bot User OAuth Token"
             example="xoxb-…"
           />
           <p className="hint">
-            Copy each value from the app's settings with the commands above (each asks for the value), then restart ofrd
-            once. This page sees only whether each is set.
+            {system.data?.secretStore
+              ? "Copy each value from the app's settings into Infisical, where the lines above say. This page sees only whether each is set."
+              : "Copy each value from the app's settings with the commands above (each asks for the value), then restart ofrd once. This page sees only whether each is set."}
           </p>
           {!connected && <p className="hint">Add Slack to the factory first (step 1).</p>}
         </Step>

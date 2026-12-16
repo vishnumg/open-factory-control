@@ -257,7 +257,7 @@ export interface FactoryChanges {
 }
 
 /** Where a value comes from: the store ofrd reads. ofr never stores values. */
-export type SecretSource = "environment";
+export type SecretSource = "environment" | "infisical";
 /** Why a factory needs a secret: factory.yaml declares it, a harness logs in with it, or a forge clones with it. */
 export type SecretRole = "declared" | "harnessLogin" | "cloneToken";
 
@@ -267,6 +267,17 @@ export interface SecretStatus {
   /** Where the value comes from; absent when it has none. */
   source?: SecretSource;
   role?: SecretRole;
+  /** Why the store could not be read; `set` is then unknown and false. */
+  error?: string;
+}
+
+/** A secret store ofrd reads after its environment. `path` may hold `{factory}`. */
+export interface SecretStoreView {
+  type: "infisical";
+  url: string;
+  projectId: string;
+  environment: string;
+  path: string;
 }
 
 /** `GET /v1/system`: how ofrd is reached from outside. */
@@ -276,6 +287,8 @@ export interface SystemView {
   ingressUrl?: string;
   /** The ingress URL names this machine only, so Slack and GitHub cannot reach it. */
   ingressLocalOnly?: boolean;
+  /** The secret store ofrd reads after its environment, when one is configured. */
+  secretStore?: SecretStoreView;
 }
 
 /** One run spec as `ofr config` resolves it. */

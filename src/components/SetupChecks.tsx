@@ -42,6 +42,7 @@ export function SetupChecks() {
               </div>
               <SecretField
                 name="CLAUDE_CODE_OAUTH_TOKEN"
+                factory={p.name}
                 status={p.list.find((s) => s.name === "CLAUDE_CODE_OAUTH_TOKEN")}
                 example="sk-ant-oat01-…"
               />
