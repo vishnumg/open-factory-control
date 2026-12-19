@@ -410,6 +410,8 @@ export interface ConfigurationSummary {
   configuration: string;
   trials: number;
   finished: number;
+  /** Trials that succeeded: the only ones average cost and time are taken over. */
+  succeeded?: number;
   correct: number;
   judged: number;
   scoringErrors: number;

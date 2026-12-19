@@ -12,6 +12,7 @@ import {
   warnings,
 } from "./evaluation";
 import { resultText } from "./pages/Evaluation";
+import { money } from "./components/bits";
 import type { BenchmarkRunView, ConfigurationSummary, ScoreView } from "./api/types";
 
 function score(p: Partial<ScoreView>): ScoreView {
@@ -119,5 +120,14 @@ describe("benchmark comparison", () => {
     const run = { summary: [summary("opus", 10, 12, 1.18, 1), summary("codex", 8, 12, 0.82, 1)] } as BenchmarkRunView;
     expect(resultText(run)).toBe("opus 10/12 at $14.16 · codex 8/12 at $9.84");
     expect(duration(190_000)).toBe("3m10s");
+  });
+
+  it("shows costs under half a cent, and warns about trials that did not succeed", () => {
+    expect(money(0.0025)).toBe("$0.0025");
+    expect(money(0)).toBe("$0.00");
+    const s = { ...summary("sonnet", 0, 0, 0, 0), trials: 1, finished: 1, succeeded: 0, avgCostUsd: undefined };
+    expect(warnings([s], true)[0]).toBe(
+      "sonnet: 1 of 1 trials did not succeed; average cost and time leave them out",
+    );
   });
 });

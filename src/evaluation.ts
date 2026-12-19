@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { parse } from "yaml";
 import { useClient } from "./connection";
 import { splitFrontMatter } from "./edit";
+import { money } from "./components/bits";
 import type { Client } from "./api/client";
 import type { ConfigurationSummary, RunView, ScoreView, Target } from "./api/types";
 
@@ -197,7 +198,7 @@ export function highlights(summary: ConfigurationSummary[]): { label: string; wh
     summary.filter((s) => s.avgCostUsd !== undefined).map((s) => [s.configuration, s.avgCostUsd!]),
     (x) => Math.round(x * 100),
   );
-  if (c) out.push({ label: "Cheapest", who: c[0], value: `$${c[1].toFixed(2)} a trial` });
+  if (c) out.push({ label: "Cheapest", who: c[0], value: `${money(c[1])} a trial` });
   const t = best(
     summary.filter((s) => s.avgDurationMs !== undefined).map((s) => [s.configuration, s.avgDurationMs!]),
     (x) => Math.floor(x / 1000),
@@ -213,6 +214,11 @@ export function warnings(summary: ConfigurationSummary[], ended: boolean): strin
     const unfinished = s.trials - s.finished;
     if (ended && unfinished > 0)
       out.push(`${s.configuration}: ${unfinished} of ${s.trials} trials did not finish; averages leave them out`);
+    const unsuccessful = s.succeeded === undefined ? 0 : s.finished - s.succeeded;
+    if (unsuccessful > 0)
+      out.push(
+        `${s.configuration}: ${unsuccessful} of ${s.trials} trials did not succeed; average cost and time leave them out`,
+      );
     const unjudged = Math.max(0, s.finished - s.judged - s.scoringErrors);
     if (ended && unjudged > 0) out.push(`${s.configuration}: ${unjudged} finished trials have no correctness result`);
     if (s.scoringErrors > 0)

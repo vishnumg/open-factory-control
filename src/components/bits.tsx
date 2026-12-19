@@ -43,8 +43,10 @@ export function cost(task: TaskView): number | undefined {
   return costs.length ? costs.reduce((a, b) => a + b, 0) : undefined;
 }
 
+/** Dollars to the cent, or to four places below half a cent, so a cheap run does not read as free. */
 export function money(usd: number | undefined): string {
-  return usd === undefined ? "" : `$${usd.toFixed(2)}`;
+  if (usd === undefined) return "";
+  return usd > 0 && usd < 0.005 ? `$${usd.toFixed(4)}` : `$${usd.toFixed(2)}`;
 }
 
 export function ErrorText({ error }: { error: unknown }) {
