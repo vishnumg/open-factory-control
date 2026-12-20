@@ -164,7 +164,7 @@ describe("inbox", () => {
 describe("integrations", () => {
   it("reads the source from an ingress path", () => {
     expect(sourceOf("/hooks/ofr-dev/webhooks/ci-alerts")).toBe("webhooks/ci-alerts");
-    expect(sourceOf("/hooks/ofr-dev/integrations/slack")).toBe("integrations/slack");
+    expect(sourceOf("/hooks/slack")).toBe("slack");
   });
 
   it("groups event triggers by where they come from, with the last delivery", () => {
@@ -173,8 +173,8 @@ describe("integrations", () => {
         name: "ofr-dev",
         automations: [
           { name: "nightly", enabled: true, target: {}, triggers: [{ provider: "schedule", event: "cron_fired", cron: "0 3 * * *" }] },
-          { name: "mention", enabled: true, target: {}, triggers: [{ provider: "slack", event: "app_mention", path: "/hooks/ofr-dev/integrations/slack" }] },
-          { name: "dm", enabled: true, target: {}, triggers: [{ provider: "slack", event: "message_im", path: "/hooks/ofr-dev/integrations/slack" }] },
+          { name: "mention", enabled: true, target: {}, triggers: [{ provider: "slack", event: "app_mention", path: "/hooks/slack" }] },
+          { name: "dm", enabled: true, target: {}, triggers: [{ provider: "slack", event: "message_im", path: "/hooks/slack" }] },
           { name: "ci", enabled: true, target: {}, triggers: [{ provider: "webhook", event: "received", path: "/hooks/ofr-dev/webhooks/ci", url: "https://x/hooks/ofr-dev/webhooks/ci" }] },
         ],
         deliveries: [

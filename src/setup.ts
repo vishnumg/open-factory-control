@@ -69,21 +69,20 @@ export const SLACK_EVENTS = [
   "member_joined_channel",
 ];
 
-/** The app's name in Slack: one app per factory, as Warp does. */
-export const slackAppName = (factory: string) => `ofr ${factory}`.slice(0, 35);
-/** The bot user's handle, what people type after @. */
-export const slackBotName = (factory: string) => slackAppName(factory).replace(/\s+/g, "-").toLowerCase();
+/** The app's name in Slack. One app serves every factory on an ofrd. */
+export const SLACK_APP_NAME = "ofr";
+/** Where Slack sends events, relative to the ingress URL. */
+export const SLACK_PATH = "/hooks/slack";
 
 /**
- * The manifest for the factory's Slack app. Without `requestUrl` it has no
- * event subscriptions: Slack checks the request URL when it is saved, and
- * ofrd can only answer that check once it has the signing secret.
+ * The manifest for the Slack app. Without `requestUrl` it has no event
+ * subscriptions: Slack checks the request URL when it is saved, and ofrd can
+ * only answer that check once it has the signing secret.
  */
-export function slackManifest(factory: string, requestUrl?: string): Record<string, unknown> {
-  const name = slackAppName(factory);
+export function slackManifest(requestUrl?: string): Record<string, unknown> {
   const m: Record<string, unknown> = {
-    display_information: { name, description: `Starts and follows tasks in the ofr factory ${factory}.` },
-    features: { bot_user: { display_name: slackBotName(factory), always_online: true } },
+    display_information: { name: SLACK_APP_NAME, description: "Starts and follows tasks in your ofr factories." },
+    features: { bot_user: { display_name: SLACK_APP_NAME, always_online: true } },
     oauth_config: { scopes: { bot: SLACK_SCOPES } },
     settings: { org_deploy_enabled: false, socket_mode_enabled: false, token_rotation_enabled: false },
   };
@@ -93,8 +92,8 @@ export function slackManifest(factory: string, requestUrl?: string): Record<stri
 }
 
 /** Slack's "create an app from this manifest" link (docs.slack.dev, app manifests). */
-export function slackCreateLink(factory: string): string {
-  return `https://api.slack.com/apps?new_app=1&manifest_json=${encodeURIComponent(JSON.stringify(slackManifest(factory)))}`;
+export function slackCreateLink(): string {
+  return `https://api.slack.com/apps?new_app=1&manifest_json=${encodeURIComponent(JSON.stringify(slackManifest()))}`;
 }
 
 /** The automation that makes a mention start a task for the foreman. */

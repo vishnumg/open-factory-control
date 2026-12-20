@@ -306,6 +306,31 @@ export interface FolderListing {
   folders: { name: string; path: string; factory: boolean }[];
 }
 
+/** `GET /v1/slack`: the one Slack app every factory on this ofrd shares. */
+export interface SlackView {
+  /** Where Slack sends events, relative to the ingress URL: `/hooks/slack`. */
+  path: string;
+  /** The app's signing secret and bot token: ofrd's own secrets. */
+  secrets: SecretStatus[];
+  /** When ofrd last answered Slack's URL check, since it started. */
+  urlCheckedAt?: string;
+  /** When ofrd last took a verified event, since it started. */
+  lastEventAt?: string;
+  /** The last delivery ofrd refused, and why. */
+  lastRefusal?: { at: string; status: number; reason: string };
+  /** Every enabled Slack trigger, by factory and automation. */
+  listeners: SlackListener[];
+}
+
+export interface SlackListener {
+  factory: string;
+  automation: string;
+  event: string;
+  /** Channels as written; absent when it listens in every channel. */
+  channels?: string[];
+  except?: string[];
+}
+
 /** `GET /v1/system`: how ofrd is reached from outside. */
 export interface SystemView {
   ingressListen?: string;
