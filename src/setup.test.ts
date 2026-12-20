@@ -3,8 +3,8 @@ import { loginOf, missingDeclared, randomSecret, reach, slackCreateLink, slackMa
 
 describe("reach", () => {
   it("joins the ingress URL and the path", () => {
-    expect(reach({ ingressUrl: "https://ofr.example.com/" }, "/hooks/f/integrations/slack")).toEqual({
-      url: "https://ofr.example.com/hooks/f/integrations/slack",
+    expect(reach({ ingressUrl: "https://ofr.example.com/" }, "/hooks/slack")).toEqual({
+      url: "https://ofr.example.com/hooks/slack",
       problem: undefined,
     });
   });
@@ -17,14 +17,14 @@ describe("reach", () => {
 
 describe("Slack manifest", () => {
   it("leaves events out until there is a request URL", () => {
-    const m = slackManifest("ofr-dev") as { settings: Record<string, unknown>; display_information: { name: string } };
-    expect(m.display_information.name).toBe("ofr ofr-dev");
+    const m = slackManifest() as { settings: Record<string, unknown>; display_information: { name: string } };
+    expect(m.display_information.name).toBe("ofr");
     expect(m.settings.event_subscriptions).toBeUndefined();
-    const withUrl = slackManifest("ofr-dev", "https://x/hooks/ofr-dev/integrations/slack") as typeof m;
-    expect(withUrl.settings.event_subscriptions).toMatchObject({ request_url: "https://x/hooks/ofr-dev/integrations/slack" });
+    const withUrl = slackManifest("https://x/hooks/slack") as typeof m;
+    expect(withUrl.settings.event_subscriptions).toMatchObject({ request_url: "https://x/hooks/slack" });
   });
   it("links to Slack's create-from-manifest page", () => {
-    const link = slackCreateLink("ofr-dev");
+    const link = slackCreateLink();
     expect(link.startsWith("https://api.slack.com/apps?new_app=1&manifest_json=")).toBe(true);
     const json = JSON.parse(decodeURIComponent(link.split("manifest_json=")[1]));
     expect(json.oauth_config.scopes.bot).toContain("app_mentions:read");

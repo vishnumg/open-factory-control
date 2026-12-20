@@ -1,12 +1,12 @@
-// Where work comes in: Slack, GitHub and custom webhooks, per factory, with
-// the full address to paste in the sender (or what stops senders reaching
-// it), the secrets with fields to set them, and the last delivery. Slack has
-// its own setup page; a custom webhook is webhooks/<name>.yaml. Automations
+// Where work comes in: Slack, GitHub and custom webhooks, with the full
+// address to paste in the sender (or what stops senders reaching it), the
+// secrets with fields to set them, and the last delivery. Slack is one app for
+// every factory, with its own page; a custom webhook is webhooks/<name>.yaml. Automations
 // decide what each event starts.
 
 import { useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { Link, useNavigate } from "react-router";
+import { Link } from "react-router";
 import { useClient } from "../connection";
 import type { AutomationView, DeliveryView, FactoryConfig, SecretStatus } from "../api/types";
 import { Ago, Empty, ErrorText } from "../components/bits";
@@ -14,16 +14,13 @@ import { useChange } from "../factoryData";
 import { SecretField, SecretState } from "../components/SecretField";
 import { Address, IngressHelp } from "../components/Reachable";
 import { useSystem } from "../setup";
-import { isUrlCheck } from "./SlackSetup";
+import { slackReady, useSlack, whereListening } from "./SlackSetup";
 import {
   GITHUB_SECRET,
   SIGNATURE_SCHEMES,
-  SLACK_SECRETS,
   declareSecrets,
   emptyWebhook,
-  integrations as integrationsOf,
   readWebhook,
-  removeIntegration,
   webhookPath,
   webhookProblems,
   writeWebhook,
@@ -32,7 +29,7 @@ import {
 } from "../edit";
 
 export interface Endpoint {
-  /** `integrations/slack`, `forges/github` or `webhooks/<name>`, as deliveries name it. */
+  /** `slack`, `forges/github` or `webhooks/<name>`, as deliveries name it. */
   source: string;
   factory: string;
   events: string[];
@@ -55,13 +52,14 @@ const KINDS: Omit<Integration, "endpoints">[] = [
   { key: "webhooks", name: "Custom webhooks", about: "Any system that can POST: CI, monitoring, forms." },
 ];
 
-/** `/hooks/<factory>/webhooks/ci` → `webhooks/ci`. */
+/** `/hooks/<factory>/webhooks/ci` → `webhooks/ci`; Slack's one `/hooks/slack` → `slack`. */
 export function sourceOf(path: string): string {
-  return path.split("/").filter(Boolean).slice(2).join("/");
+  const parts = path.split("/").filter(Boolean);
+  return parts.length === 2 ? parts[1] : parts.slice(2).join("/");
 }
 
 function kindOf(source: string): Integration["key"] | undefined {
-  if (source.startsWith("integrations/slack")) return "slack";
+  if (source === "slack" || source === "") return "slack";
   if (source.startsWith("forges/github")) return "github";
   if (source.startsWith("webhooks/")) return "webhooks";
   return undefined;
@@ -131,73 +129,6 @@ function uses(f: FactoryData, source: string): string[] {
   return f.automations.filter((a) => a.triggers.some((t) => t.path && sourceOf(t.path) === source)).map((a) => a.name);
 }
 
-function SlackRow({ f }: { f: FactoryData }) {
-  const change = useChange(f.name);
-  const [asking, setAsking] = useState(false);
-  const source = "integrations/slack";
-  const users = uses(f, source);
-  const working = f.deliveries.some((d) => d.source === source && d.started?.length);
-  const ready =
-    SLACK_SECRETS.every((n) => f.secrets.find((s) => s.name === n)?.set) &&
-    f.deliveries.some((d) => d.source === source && isUrlCheck(d)) &&
-    users.length > 0;
-  return (
-    <>
-    <tr>
-      <td>
-        <Link to={`/factories/${q(f.name)}`}>{f.name}</Link>
-        <div style={{ fontSize: 12 }}>
-          <Link to={`/integrations/slack/${q(f.name)}`}>
-            {working ? "Working · details" : ready ? "Ready · try a mention" : "Finish setup"}
-          </Link>
-        </div>
-      </td>
-      <td>
-        <SecretBadges names={SLACK_SECRETS} secrets={f.secrets} />
-      </td>
-      <td>
-        <Address path={`/hooks/${f.name}/${source}`} />
-      </td>
-      <td>
-        {users.length ? users.join(", ") : <Link to={`/automations/new?factory=${q(f.name)}`}>Add an automation</Link>}
-      </td>
-      <td>
-        <Last d={f.deliveries.find((d) => d.source === source)} />
-      </td>
-      <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-        {asking ? (
-          <>
-            <button
-              type="button"
-              className="danger"
-              disabled={change.isPending}
-              onClick={() =>
-                change.mutate({
-                  build: async (c) => {
-                    const m = await c.factoryFile(f.name, "factory.yaml");
-                    return { writes: [{ path: "factory.yaml", content: removeIntegration(m.content, "slack"), base: m.sha256 }] };
-                  },
-                })
-              }
-            >
-              Disconnect
-            </button>{" "}
-            <button type="button" className="secondary" onClick={() => setAsking(false)}>
-              Keep
-            </button>
-          </>
-        ) : (
-          <button type="button" className="secondary" onClick={() => setAsking(true)}>
-            Disconnect…
-          </button>
-        )}
-      </td>
-    </tr>
-    <ErrorRow error={change.error} span={6} />
-    </>
-  );
-}
-
 /** A refused change under the row it came from, across the whole table. */
 function ErrorRow({ error, span }: { error: unknown; span: number }) {
   if (!error) return null;
@@ -207,32 +138,6 @@ function ErrorRow({ error, span }: { error: unknown; span: number }) {
         <ErrorText error={error} />
       </td>
     </tr>
-  );
-}
-
-function ConnectSlack({ candidates }: { candidates: string[] }) {
-  const [factory, setFactory] = useState("");
-  const navigate = useNavigate();
-  const chosen = factory || candidates[0] || "";
-  if (!candidates.length) return null;
-  return (
-    <form
-      className="row"
-      style={{ marginTop: 10 }}
-      onSubmit={(e) => {
-        e.preventDefault();
-        navigate(`/integrations/slack/${q(chosen)}`);
-      }}
-    >
-      <span>Connect Slack to</span>
-      <select aria-label="Factory to connect Slack to" value={chosen} onChange={(e) => setFactory(e.target.value)}>
-        {candidates.map((c) => (
-          <option key={c}>{c}</option>
-        ))}
-      </select>
-      <button type="submit">Connect</button>
-      <span className="hint">A step-by-step setup: the Slack app, its secrets, and a first mention.</span>
-    </form>
   );
 }
 
@@ -449,8 +354,7 @@ export function Integrations() {
   const system = useSystem();
   const problem = !system.data?.ingressUrl ? (system.data ? "off" : undefined) : system.data.ingressLocalOnly ? "local" : undefined;
   const github = integrationsFrom(data).find((i) => i.key === "github")!;
-  const slack = data.filter((f) => integrationsOf(f.config?.manifest).includes("slack"));
-  const noSlack = data.filter((f) => f.config && !integrationsOf(f.config.manifest).includes("slack")).map((f) => f.name);
+  const slack = useSlack();
   const [editing, setEditing] = useState<{ factory: string; name: string } | "new" | undefined>();
   const error = factories.error ?? [...automations, ...configs, ...files].find((a) => a.error)?.error;
 
@@ -469,37 +373,36 @@ export function Integrations() {
       <IngressHelp problem={problem} />
 
       <section className="card">
-        <h2 style={{ margin: 0, fontSize: 16 }}>Slack</h2>
+        <div className="row" style={{ justifyContent: "space-between" }}>
+          <h2 style={{ margin: 0, fontSize: 16 }}>Slack</h2>
+          <Link to="/integrations/slack">{slackReady(slack.data) ? "Details" : "Set up Slack"}</Link>
+        </div>
         <p className="hint" style={{ margin: "2px 0 10px" }}>
-          Mentions and messages start tasks through automations; replies in the thread answer the task's questions. Each
-          factory gets its own Slack app; its setup page walks through creating it.
+          One app serves every factory. A mention starts a task in the factory that listens in that channel; replies in
+          the thread answer the task's questions.
         </p>
-        {slack.length === 0 ? (
-          <Empty>No factory is connected to Slack.</Empty>
-        ) : (
-          <div className="table-box">
-            <table>
-              <thead>
-                <tr>
-                  <th>Factory</th>
-                  <th>Secrets</th>
-                  <th>Event request URL</th>
-                  <th>Automations</th>
-                  <th>Last delivery</th>
-                  <th>
-                    <span className="sr-only">Actions</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {slack.map((f) => (
-                  <SlackRow key={f.name} f={f} />
-                ))}
-              </tbody>
-            </table>
+        <ErrorText error={slack.error} />
+        {slack.data && (
+          <div className="stack" style={{ gap: 4 }}>
+            <SecretBadges names={slack.data.secrets.map((x) => x.name)} secrets={slack.data.secrets} />
+            <div style={{ fontSize: 13 }}>
+              Address: <Address path={slack.data.path} />
+            </div>
+            <div style={{ fontSize: 13 }}>
+              {slack.data.listeners.length === 0
+                ? "No factory listens yet."
+                : slack.data.listeners.map((l, i) => (
+                    <span key={`${l.factory}/${l.automation}/${l.event}`}>
+                      {i ? "; " : ""}
+                      <Link to={`/factories/${q(l.factory)}`}>{l.factory}</Link>: {l.event} in {whereListening(l)}
+                    </span>
+                  ))}
+            </div>
+            <div className="muted" style={{ fontSize: 12 }}>
+              Last event: {slack.data.lastEventAt ? <Ago time={slack.data.lastEventAt} /> : "none since ofrd started"}
+            </div>
           </div>
         )}
-        <ConnectSlack candidates={noSlack} />
       </section>
 
       <section className="card">

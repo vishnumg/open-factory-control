@@ -25,8 +25,13 @@ export function SecretState({ s }: { s?: SecretStatus }) {
   );
 }
 
-/** The Infisical folder that holds a factory's secrets. */
+/**
+ * The Infisical folder that holds a factory's secrets. ofrd's own secrets
+ * (factory `""`, such as the Slack app's) are in the root when the path names
+ * the factory.
+ */
 export function infisicalFolder(store: SecretStoreView, factory?: string): string {
+  if (factory === "" && store.path.includes("{factory}")) return "/";
   return factory ? store.path.split("{factory}").join(factory) : store.path;
 }
 
@@ -51,7 +56,7 @@ export function SecretField({
   compact?: boolean;
   /** Missing, but another value does its job (another Claude login is set). */
   notNeeded?: boolean;
-  /** The factory whose runs read it, for a store with a folder per factory. */
+  /** The factory whose runs read it, for a store with a folder per factory; `""` for ofrd's own. */
   factory?: string;
 }) {
   const [suggested, setSuggested] = useState<string | undefined>();

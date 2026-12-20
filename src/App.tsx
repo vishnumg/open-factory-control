@@ -130,7 +130,8 @@ export function App() {
           <Route path="/automations/new" element={<AutomationEdit />} />
           <Route path="/automations/:factory/:name" element={<AutomationEdit />} />
           <Route path="/integrations" element={<Integrations />} />
-          <Route path="/integrations/slack/:factory" element={<SlackSetup />} />
+          <Route path="/integrations/slack" element={<SlackSetup />} />
+          <Route path="/integrations/slack/:factory" element={<Navigate to="/integrations/slack" replace />} />
           <Route path="/sandboxes" element={<Runners />} />
           <Route path="/runners" element={<Navigate to="/sandboxes" replace />} />
           <Route path="/secrets" element={<Secrets />} />

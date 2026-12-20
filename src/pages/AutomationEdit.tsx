@@ -14,7 +14,6 @@ import { readIfAny, useChange, useConfig, useFiles } from "../factoryData";
 import {
   CATALOG,
   GITHUB_SECRET,
-  SLACK_SECRETS,
   addIntegration,
   automationPath,
   automationProblems,
@@ -52,8 +51,7 @@ const KEY_HELP: Record<string, string> = {
 /** factory.yaml as the trigger needs it, or undefined when it already is. */
 function manifestFor(provider: Provider, text: string, manifest: Record<string, unknown>): string | undefined {
   let out = text;
-  if (provider === "slack" && !integrations(manifest).includes("slack")) out = addIntegration(out, "slack", SLACK_SECRETS);
-  else if (provider === "slack") out = declareSecrets(out, SLACK_SECRETS);
+  if (provider === "slack" && !integrations(manifest).includes("slack")) out = addIntegration(out, "slack", []);
   if (provider === "github") out = declareSecrets(out, [GITHUB_SECRET]);
   return out === text ? undefined : out;
 }
@@ -331,8 +329,8 @@ export function AutomationEdit() {
                 )}
                 {form.provider === "slack" && !integrations(manifest).includes("slack") && (
                   <p className="callout">
-                    Slack is not connected to {factory} yet. Saving also adds it to factory.yaml and declares{" "}
-                    {SLACK_SECRETS.join(" and ")}.
+                    Slack is not connected to {factory} yet. Saving also adds it to factory.yaml. The Slack app itself is
+                    shared by every factory: see <Link to="/integrations/slack">Slack</Link>.
                   </p>
                 )}
                 {form.provider === "github" && (

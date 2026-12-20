@@ -30,6 +30,7 @@ import type {
   TaskView,
   VersionView,
   FolderListing,
+  SlackView,
   SystemView,
 } from "./types";
 
@@ -161,6 +162,11 @@ export class Client {
 
   system(): Promise<SystemView> {
     return this.call("GET", "/v1/system");
+  }
+
+  /** The Slack app every factory shares. */
+  slack(): Promise<SlackView> {
+    return this.call("GET", "/v1/slack");
   }
 
   factoryConfig(name: string): Promise<FactoryConfig> {

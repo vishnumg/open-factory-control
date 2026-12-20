@@ -101,7 +101,10 @@ async function provide(page, name, value) {
   });
   // ofrd-service restart needs systemd; ofrd.sh restarts this run's ofrd the same way.
   execFileSync(`${__dirname}/ofrd.sh`, { stdio: "inherit" });
-  await until(`${name} to be set`, async () => (await api(`/v1/factories/${FACTORY}/secrets`)).find((s) => s.name === name)?.set);
+  // The Slack app's secrets are ofrd's own; the rest are the factory's.
+  const statuses = async () =>
+    name.startsWith("SLACK_") ? (await api("/v1/slack")).secrets : await api(`/v1/factories/${FACTORY}/secrets`);
+  await until(`${name} to be set`, async () => (await statuses()).find((s) => s.name === name)?.set);
   await page.reload();
   await page
     .locator(".secret-field", { has: page.locator("code", { hasText: new RegExp(`^${name}$`) }) })
@@ -162,30 +165,30 @@ const INTENTS = {
     await page.locator(".bubble-agent", { hasText: "CLAUDE_CODE_OAUTH_TOKEN has 19 chars, ends env" }).first().waitFor({ timeout: TIMEOUT });
   },
 
-  /** B. Connect Slack so a mention starts a task, using only the setup page. */
+  /** B. Connect Slack so a mention starts a task, using only the Slack page: one app for every factory. */
   async slack(page) {
     await page.goto(`${UI}/integrations`);
-    await page.getByLabel("Factory to connect Slack to").selectOption(FACTORY);
-    await page.getByRole("button", { name: "Connect" }).click();
-    await page.waitForURL(/\/integrations\/slack\//);
-    await page.getByRole("button", { name: "Add Slack" }).click();
-    await page.getByText("factory.yaml has the slack integration").waitFor();
+    await page.getByRole("link", { name: "Set up Slack" }).click();
+    await page.waitForURL(/\/integrations\/slack$/);
     const link = await page.getByRole("link", { name: "Create the app in Slack" }).getAttribute("href");
     if (!link.startsWith("https://api.slack.com/apps?new_app=1&manifest_json=")) throw new Error(`app link: ${link}`);
-    const url = await page.locator("code", { hasText: "/hooks/demo/integrations/slack" }).first().innerText();
+    const url = await page.locator("code", { hasText: "/hooks/slack" }).first().innerText();
     if (!url.startsWith("https://")) throw new Error(`the request URL is not public: ${url}`);
 
     const signing = await provide(page, "SLACK_SIGNING_SECRET", "slack-signing-secret-e2e");
     await provide(page, "SLACK_BOT_TOKEN", "xoxb-e2e-bot-token");
 
-    // Slack checks the request URL when it is saved (step 5).
+    // Slack checks the request URL when it is saved (step 4).
     const check = JSON.stringify({ type: "url_verification", challenge: "c-123", token: "t" });
-    const r = await post(`/hooks/${FACTORY}/integrations/slack`, check, slackHeaders(signing, check));
+    const r = await post("/hooks/slack", check, slackHeaders(signing, check));
     if (r.body.challenge !== "c-123") throw new Error(`URL check: ${r.status} ${JSON.stringify(r.body)}`);
-    await page.getByText("Slack checked the address and ofrd answered.").waitFor();
+    await page.getByText("Slack checked the address and ofrd answered").waitFor();
 
-    await page.getByRole("button", { name: "Mentions start a foreman task" }).click();
-    await page.getByText("Listening:").waitFor();
+    // A channel id needs no lookup in Slack, which this check has no stand-in for.
+    await page.getByLabel("Factory", { exact: true }).selectOption(FACTORY);
+    await page.getByLabel("Channel", { exact: true }).fill("C_OPS");
+    await page.getByRole("button", { name: "Mentions there start a task" }).click();
+    await page.getByRole("cell", { name: "C_OPS" }).waitFor({ timeout: TIMEOUT });
 
     const after = new Date(Date.now() - 1000).toISOString();
     const event = JSON.stringify({
@@ -197,10 +200,10 @@ const INTENTS = {
       authorizations: [{ user_id: "U_BOT", is_bot: true }],
       event: { type: "app_mention", user: "U_DANA", channel: "C_OPS", ts: "100.1", event_ts: "100.1", text: "<@U_BOT> say: hi from slack" },
     });
-    const m = await post(`/hooks/${FACTORY}/integrations/slack`, event, slackHeaders(signing, event));
+    const m = await post("/hooks/slack", event, slackHeaders(signing, event));
     if (m.status !== 200) throw new Error(`mention: ${m.status} ${JSON.stringify(m.body)}`);
-    await startedTask("integrations/slack", after);
-    await page.getByText("Slack works: a mention started").waitFor({ timeout: TIMEOUT });
+    await startedTask("slack", after);
+    await page.getByText("Slack works: the last event arrived").waitFor({ timeout: TIMEOUT });
   },
 
   /** C. GitHub events: an automation, a generated webhook secret, a signed issue event. */
