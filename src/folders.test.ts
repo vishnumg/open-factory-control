@@ -17,3 +17,18 @@ describe("folder picker", () => {
     expect(newFactoryDir("/", "support")).toBe("/support");
   });
 });
+
+import { unexpectedAnswer } from "./api/client";
+
+describe("an ofrd older than the control centre", () => {
+  it("says so when a route is missing", () => {
+    const words = unexpectedAnswer("GET", "/v1/folders?path=%2Ftmp", 404, "");
+    expect(words).toContain("This ofrd is older than the control centre");
+    expect(words).toContain("GET /v1/folders.");
+    expect(words).toContain("ofrd-service restart");
+  });
+
+  it("keeps other answers as they are", () => {
+    expect(unexpectedAnswer("GET", "/v1/folders", 502, "Bad Gateway")).toBe("ofrd answered 502: Bad Gateway");
+  });
+});
