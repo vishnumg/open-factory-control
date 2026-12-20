@@ -1,8 +1,9 @@
 // A run's activity as a readable transcript. Agent text is untrusted: it is
-// only ever rendered as text, never as HTML.
+// rendered as text or as Markdown without raw HTML, never as HTML.
 
 import { useState } from "react";
 import type { Activity } from "../api/types";
+import { Markdown } from "./Markdown";
 
 function Fold({ title, body, error }: { title: string; body: string; error?: boolean }) {
   const [open, setOpen] = useState(false);
@@ -57,7 +58,7 @@ export function ActivityItem({ a }: { a: Activity }) {
         </div>
       );
     case "message":
-      return <div className="item message">{a.text}</div>;
+      return <Markdown className="item message" text={a.text} />;
     case "tool_call":
       return <Fold title={`Tool: ${a.name}`} body={JSON.stringify(a.input, null, 2)} />;
     case "tool_result":
@@ -117,7 +118,7 @@ export function ActivityItem({ a }: { a: Activity }) {
             {a.turns !== undefined && ` · ${a.turns} turns`}
             {a.duration_ms !== undefined && ` · ${Math.round(a.duration_ms / 1000)}s`}
           </div>
-          {a.text && <div className="message">{a.text}</div>}
+          {a.text && <Markdown className="message" text={a.text} />}
         </div>
       );
     default:
