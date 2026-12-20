@@ -126,7 +126,7 @@ export function BenchmarkRun() {
         </p>
       ))}
       <p className="hint">
-        Averages use finished trials only; a missing score is not a zero; total cost includes failed trials and judging.
+        Averages use finished trials only, and average cost and time only trials that succeeded; a missing score is not a zero; total cost includes failed trials and judging.
       </p>
 
       <h2 className="section-title">Trials</h2>
