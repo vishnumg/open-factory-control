@@ -132,7 +132,7 @@ export function NewTask() {
               : "The task opens on its own page, where you follow it and answer its gates."}
           </span>
           <label>
-            Extra repositories <span className="muted">(optional: deferred ones declared in factory.yaml, one owner/name per line)</span>
+            Repositories <span className="muted">(optional: the ones this task works on, one owner/name per line)</span>
             <textarea rows={2} value={reposText} onChange={(e) => setReposText(e.target.value)} />
           </label>
           {formError && <div className="error">{formError}</div>}
