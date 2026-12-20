@@ -10,7 +10,7 @@ import { isFinal, type Activity, type QuestionView, type RunView, type TaskView 
 import { QuestionCard } from "../components/AnswerForm";
 import { unitText, verdict } from "../evaluation";
 import { Markdown } from "../components/Markdown";
-import { ActivityItem, endedBy } from "../components/Transcript";
+import { ActivityItem, ToolStep, endedBy } from "../components/Transcript";
 import {
   Ago,
   ErrorText,
@@ -101,20 +101,38 @@ export function stagesReached(runs: RunView[]): string[] {
   return out;
 }
 
+/** A work group's rows: each tool call paired with its result. */
+export function workRows(items: Activity[]): ReactNode[] {
+  const results = new Map<string, Extract<Activity, { kind: "tool_result" }>>();
+  for (const a of items) if (a.kind === "tool_result" && a.id) results.set(a.id, a);
+  const paired = new Set<string>();
+  const out: ReactNode[] = [];
+  for (const a of items) {
+    if (a.kind === "tool_call") {
+      const r = a.id ? results.get(a.id) : undefined;
+      if (r) paired.add(a.id);
+      out.push(<ToolStep key={a.seq} name={a.name} input={a.input} output={r?.output} isError={r?.is_error} />);
+    } else if (a.kind === "tool_result") {
+      // A result whose call is in this group is already shown with it; a lone empty one says nothing.
+      if ((a.id && paired.has(a.id)) || !a.output.trim()) continue;
+      out.push(<ActivityItem key={a.seq} a={a} />);
+    } else out.push(<ActivityItem key={a.seq} a={a} />);
+  }
+  return out;
+}
+
 function Worked({ items }: { items: Activity[] }) {
+  const [open, setOpen] = useState(false);
   const calls = items.filter((a) => a.kind === "tool_call").length;
   const failed = items.some((a) => (a.kind === "tool_result" && a.is_error) || (a.kind === "setup_command" && a.exit_code !== 0));
   return (
-    <details className="worked">
+    <details className="worked" onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
       <summary>
         {calls ? `Worked · ${calls} tool ${calls === 1 ? "call" : "calls"}` : "Set up the sandbox"}
         {failed && " · some failed"}
       </summary>
-      <div className="inner">
-        {items.map((a) => (
-          <ActivityItem key={a.seq} a={a} />
-        ))}
-      </div>
+      {/* Only rendered when open, so a closed group copies as its summary line alone. */}
+      {open && <div className="inner">{workRows(items)}</div>}
     </details>
   );
 }

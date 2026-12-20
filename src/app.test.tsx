@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { sseData } from "./api/client";
 import { suggestedAnswers } from "./components/AnswerForm";
 import { ActivityItem } from "./components/Transcript";
@@ -229,6 +229,28 @@ describe("task conversation", () => {
     expect(screen.getByText("Worked · 1 tool call")).toBeTruthy();
     expect(screen.getByText("Fixed it")).toBeTruthy();
     expect(screen.getByText(/foreman finished · \$0.50/)).toBeTruthy();
+  });
+
+  it("renders a closed work group as its summary line alone, and pairs calls with results when opened", () => {
+    const base = { schema: 1, time: "2026-12-14T10:00:00Z", factory: "f", task: "t", run: "r1" };
+    const items = [
+      { ...base, seq: 1, kind: "tool_call", id: "a", name: "Bash", input: { command: "ls -la" } },
+      { ...base, seq: 2, kind: "tool_result", id: "a", output: "" },
+      { ...base, seq: 3, kind: "tool_call", id: "b", name: "TodoWrite", input: {} },
+      { ...base, seq: 4, kind: "tool_result", id: "b", output: "done" },
+    ] as Activity[];
+    const t = task("t", "INPROGRESS", { runs: [{ id: "r1", task: "t", worker: "foreman", state: "INPROGRESS", createdAt: "" }] });
+    const { container } = render(<Conversation task={t} items={items} />);
+    expect(container.querySelectorAll("pre").length).toBe(0);
+    const details = container.querySelector("details.worked") as HTMLDetailsElement;
+    act(() => {
+      details.open = true;
+      details.dispatchEvent(new Event("toggle"));
+    });
+    expect(container.querySelectorAll(".tool-step").length).toBe(2);
+    expect(screen.getByText("ls -la")).toBeTruthy();
+    expect(screen.queryByText("Tool result")).toBeNull();
+    expect(container.querySelectorAll("pre").length).toBe(0);
   });
 
   it("counts an automation's last 7 days of tasks", () => {

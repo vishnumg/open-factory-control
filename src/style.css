@@ -1540,3 +1540,45 @@ a.button {
 .hljs-emphasis {
   font-style: italic;
 }
+/* One tool call with its result, as a row in a "Worked" group. */
+.tool-step {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.3rem 0.6rem;
+  font-size: 0.85rem;
+}
+.tool-step-title {
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
+  width: 100%;
+  min-width: 0;
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--muted);
+  text-align: left;
+  cursor: pointer;
+}
+.tool-step-title:disabled {
+  cursor: default;
+  color: var(--muted);
+}
+.tool-step-summary {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.tool-step-bad {
+  color: var(--bad);
+  margin-left: auto;
+}
+.tool-step-wait {
+  margin-left: auto;
+  font-style: italic;
+}
+.tool-step pre.bad {
+  color: var(--bad);
+}

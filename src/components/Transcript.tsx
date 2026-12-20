@@ -19,6 +19,52 @@ function Fold({ title, body, error }: { title: string; body: string; error?: boo
   );
 }
 
+/** The tool input as one short line: a command, path, pattern or URL. */
+export function toolSummary(input: unknown): string {
+  if (typeof input === "string") return firstLineOf(input);
+  if (!input || typeof input !== "object") return "";
+  const o = input as Record<string, unknown>;
+  for (const k of ["command", "file_path", "path", "pattern", "url", "query", "prompt", "description"]) {
+    if (typeof o[k] === "string" && o[k]) return firstLineOf(o[k] as string);
+  }
+  const first = Object.values(o).find((v) => typeof v === "string" && v);
+  return first ? firstLineOf(first as string) : "";
+}
+
+function firstLineOf(s: string): string {
+  const line = s.trim().split("\n")[0];
+  return line.length > 120 ? `${line.slice(0, 120)}…` : line;
+}
+
+/** Input worth showing: not null and not an empty object. */
+function inputText(input: unknown): string {
+  if (input === null || input === undefined) return "";
+  if (typeof input === "string") return input;
+  if (typeof input === "object" && !Array.isArray(input) && !Object.keys(input).length) return "";
+  return JSON.stringify(input, null, 2);
+}
+
+/** One tool call and its result as a single row; the input and output show when opened. */
+export function ToolStep({ name, input, output, isError }: { name: string; input: unknown; output?: string; isError?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const summary = toolSummary(input);
+  const args = inputText(input);
+  const out = output?.trim() ? output : "";
+  const more = Boolean(args || out);
+  return (
+    <div className={`tool-step${isError ? " is-error" : ""}`}>
+      <button type="button" className="tool-step-title" onClick={() => more && setOpen(!open)} aria-expanded={more ? open : undefined} disabled={!more}>
+        <strong>{name || "Tool"}</strong>
+        {summary && <span className="tool-step-summary">{summary}</span>}
+        {isError && <span className="tool-step-bad">failed</span>}
+        {output === undefined && <span className="tool-step-wait">running</span>}
+      </button>
+      {open && args && <pre>{args}</pre>}
+      {open && out && <pre className={isError ? "bad" : undefined}>{out}</pre>}
+    </div>
+  );
+}
+
 /** Who ended a conversation, in words. */
 export function endedBy(by: string): string {
   if (by === "foreman") return "The foreman ended the task";
@@ -62,6 +108,7 @@ export function ActivityItem({ a }: { a: Activity }) {
     case "tool_call":
       return <Fold title={`Tool: ${a.name}`} body={JSON.stringify(a.input, null, 2)} />;
     case "tool_result":
+      if (!a.output.trim()) return <div className={`item meta${a.is_error ? " bad" : ""}`}>{a.is_error ? "Tool error" : "Tool result"}: no output</div>;
       return <Fold title={a.is_error ? "Tool error" : "Tool result"} body={a.output} error={a.is_error} />;
     case "stage_started":
       return (
