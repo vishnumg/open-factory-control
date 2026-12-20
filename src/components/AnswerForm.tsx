@@ -6,6 +6,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { QuestionView } from "../api/types";
 import { useAnswerer, useClient } from "../connection";
 import { ErrorText } from "./bits";
+import { Markdown } from "./Markdown";
 
 /** The quoted answers a gate's `outputs` names, such as `'approved'`, offered as buttons. */
 export function suggestedAnswers(outputs: string | undefined): string[] {
@@ -32,11 +33,12 @@ export function QuestionCard({ question, task }: { question: QuestionView; task:
   return (
     <div className="question">
       <div className="question-head">{what}</div>
-      <p className="prompt">{question.prompt}</p>
+      <Markdown className="prompt" text={question.prompt} />
       {question.note && (
-        <p className="note">
-          <span className="label">Agent's note</span> {question.note}
-        </p>
+        <div className="note">
+          <span className="label">Agent's note</span>
+          <Markdown text={question.note} />
+        </div>
       )}
       {question.outputs && (
         <p className="note">
@@ -96,7 +98,7 @@ export function ReplyCard({ question, task }: { question: QuestionView; task: st
         <span className="avatar" aria-hidden="true">
           F
         </span>
-        <div className="text">{question.prompt || "Your turn."}</div>
+        <Markdown className="text" text={question.prompt || "Your turn."} />
       </div>
       <form
         className="answer-form"

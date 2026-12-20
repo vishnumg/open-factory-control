@@ -9,6 +9,7 @@ import { useAnswerer, useClient } from "../connection";
 import { isFinal, type Activity, type QuestionView, type RunView, type TaskView } from "../api/types";
 import { QuestionCard } from "../components/AnswerForm";
 import { unitText, verdict } from "../evaluation";
+import { Markdown } from "../components/Markdown";
 import { ActivityItem, endedBy } from "../components/Transcript";
 import {
   Ago,
@@ -144,7 +145,7 @@ export function Conversation({ task, items }: { task: TaskView; items: Activity[
       <div className="who">
         {startedBy(task)} · <Ago time={task.createdAt} />
       </div>
-      <div className="text">{task.prompt}</div>
+      <Markdown className="text" text={task.prompt} human />
     </div>,
   ];
   let work: Activity[] = [];
@@ -168,7 +169,7 @@ export function Conversation({ task, items }: { task: TaskView; items: Activity[
       case "message":
         out.push(
           <Agent key={a.seq} who={who}>
-            {a.text}
+            <Markdown text={a.text} />
           </Agent>,
         );
         break;
@@ -202,7 +203,7 @@ export function Conversation({ task, items }: { task: TaskView; items: Activity[
           out.push(
             <div key={a.seq} className="stage-card">
               <span className="kind">{a.kind === "gate_opened" ? `Gate · ${a.stage} → ${a.gate}` : `Decision · ${a.stage}`}</span>
-              <span>{a.prompt}</span>
+              <Markdown className="detail" text={a.prompt} />
             </div>,
           );
         break;
@@ -217,7 +218,7 @@ export function Conversation({ task, items }: { task: TaskView; items: Activity[
               {a.by ?? "You"} · <Ago time={a.time} />
               {a.queued && " · for the foreman's next turn"}
             </div>
-            <div className="text">{a.text}</div>
+            <Markdown className="text" text={a.text} human />
           </div>,
         );
         break;
@@ -225,7 +226,7 @@ export function Conversation({ task, items }: { task: TaskView; items: Activity[
         out.push(
           <div key={a.seq} className="result-card">
             <div className="label">{endedBy(a.by)}</div>
-            {a.summary && <div className="message">{a.summary}</div>}
+            {a.summary && <Markdown className="message" text={a.summary} />}
           </div>,
         );
         break;
@@ -233,7 +234,7 @@ export function Conversation({ task, items }: { task: TaskView; items: Activity[
         out.push(
           <div key={a.seq} className="bubble-you">
             <div className="who">{a.by ?? "Answer"}</div>
-            <div className="text">{a.answer}</div>
+            <Markdown className="text" text={a.answer} human />
           </div>,
         );
         break;
@@ -299,7 +300,7 @@ export function Conversation({ task, items }: { task: TaskView; items: Activity[
               {a.turns !== undefined && ` · ${a.turns} turns`}
               {a.duration_ms !== undefined && ` · ${Math.round(a.duration_ms / 1000)}s`}
             </div>
-            {a.text && <div className="message">{a.text}</div>}
+            {a.text && <Markdown className="message" text={a.text} />}
           </div>,
         );
         break;
