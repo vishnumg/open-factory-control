@@ -29,6 +29,7 @@ import type {
   SubmitTask,
   TaskView,
   VersionView,
+  FolderListing,
   SystemView,
 } from "./types";
 
@@ -111,6 +112,11 @@ export class Client {
 
   factory(name: string): Promise<FactoryView> {
     return this.call("GET", `/v1/factories/${seg(name)}`);
+  }
+
+  /** The folders of one directory on ofrd's machine; ofrd's home directory without a path. */
+  folders(path?: string): Promise<FolderListing> {
+    return this.call("GET", `/v1/folders${path ? `?path=${encodeURIComponent(path)}` : ""}`);
   }
 
   /** Write the starter factory into an empty or missing directory, and add it. */

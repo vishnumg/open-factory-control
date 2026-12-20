@@ -124,12 +124,23 @@ async function newAutomation(page, { name, provider, event, webhook, prompt }) {
   );
 }
 
+/** Browse the folder picker from the root down to `path`. */
+async function pickFolder(page, path) {
+  const picker = page.getByRole("group", { name: "Pick a folder on ofrd's machine" });
+  await picker.locator(".folder-crumbs button, .folder-crumbs strong", { hasText: /^\/$/ }).first().click();
+  for (const part of path.split("/").filter(Boolean)) {
+    await picker.locator(".folder-list button", { hasText: new RegExp(`^${part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(factory)?$`) }).click();
+    await picker.locator(".folder-crumbs strong", { hasText: part }).waitFor();
+  }
+}
+
 const INTENTS = {
   /** A. Run a first task in a factory: add it, give it a Claude login, start a task, see the answer. */
   async "first-task"(page) {
     await page.goto(`${UI}/factories`);
-    await page.getByLabel("Factory directory").fill(`${DIR}/factories/${FACTORY}`);
-    await page.getByLabel("Factory directory").locator("xpath=ancestor::form[1]").getByRole("button").click();
+    await page.getByRole("button", { name: "Choose a folder…" }).click();
+    await pickFolder(page, `${DIR}/factories/${FACTORY}`);
+    await page.getByRole("button", { name: "Add this factory" }).click();
     await until("the factory", async () => (await api("/v1/factories")).some((f) => f.name === FACTORY));
 
     await page.goto(`${UI}/`);

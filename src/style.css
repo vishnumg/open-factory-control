@@ -1236,3 +1236,54 @@ a.button {
 .scores li {
   font-size: 13px;
 }
+
+/* Folder picker: browse folders on ofrd's machine. */
+.folder-picker {
+  border: 1px solid var(--line2);
+  border-radius: 8px;
+  padding: 0.6rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.folder-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 13px;
+}
+.folder-crumbs span {
+  display: inline-flex;
+  gap: 0.25rem;
+}
+.folder-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 260px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.folder-list li + li {
+  border-top: 1px solid var(--line);
+}
+.folder-list li.muted {
+  padding: 0.4rem 0.6rem;
+}
+.folder-list button {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  text-align: left;
+  background: none;
+  border: none;
+  border-radius: 0;
+  color: var(--fg);
+  padding: 0.35rem 0.6rem;
+}
+.folder-list button:hover {
+  background: var(--side);
+}

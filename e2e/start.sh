@@ -16,7 +16,7 @@ src="${OFR_SRC:?set OFR_SRC to an open-factory-runtime checkout}"
 work="${E2E_DIR:-/tmp/ofr-e2e}"
 port="${E2E_PORT:-5175}"
 
-(cd "$src" && cargo build -q -p ofrd -p ofr-conformance --bin stub-claude)
+(cd "$src" && cargo build -q --bin ofrd --bin stub-claude)
 pkill -f "ofrd --config $work/ofrd.toml" 2>/dev/null || true
 rm -rf "$work" && mkdir -p "$work/factories"
 cp -r "$here/fixture/demo" "$work/factories/demo"
