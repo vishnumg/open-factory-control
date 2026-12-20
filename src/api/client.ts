@@ -38,6 +38,19 @@ export interface Connection {
   token: string;
 }
 
+/**
+ * The words for an answer that is not ofrd's JSON error. ofrd answers every
+ * route it has with JSON, so a bare 404 means it has no such route: it is
+ * older than this control centre.
+ */
+export function unexpectedAnswer(method: string, path: string, status: number, text: string): string {
+  if (status === 404 && !text.trim()) {
+    const route = path.split("?")[0];
+    return `This ofrd is older than the control centre: it has no ${method} ${route}. Update ofrd (pull open-factory-runtime, cargo build --release) and run ofrd-service restart.`;
+  }
+  return `ofrd answered ${status}: ${text}`;
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly body: ErrorBody;
@@ -91,7 +104,7 @@ export class Client {
       try {
         err = JSON.parse(text) as ErrorBody;
       } catch {
-        err = { error: `ofrd answered ${resp.status}: ${text}` };
+        err = { error: unexpectedAnswer(method, path, resp.status, text) };
       }
       throw new ApiError(resp.status, err);
     }
