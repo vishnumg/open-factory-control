@@ -11,6 +11,7 @@ import { Blueprint, type BlueprintDef } from "../components/Blueprint";
 import { useConfig, useSecrets } from "../factoryData";
 import { integrations as integrationsOf } from "../edit";
 import { spentSince, spentToday } from "./Home";
+import { FolderPicker } from "../components/FolderPicker";
 
 const q = encodeURIComponent;
 const DAY = 86_400_000;
@@ -29,11 +30,11 @@ export function Factories() {
   const client = useClient();
   const qc = useQueryClient();
   const factories = useQuery({ queryKey: ["factories"], queryFn: () => client.factories() });
-  const [path, setPath] = useState("");
+  const [picking, setPicking] = useState(false);
   const add = useMutation({
-    mutationFn: () => client.addFactory(path.trim()),
+    mutationFn: (path: string) => client.addFactory(path),
     onSuccess: () => {
-      setPath("");
+      setPicking(false);
       return qc.invalidateQueries({ queryKey: ["factories"] });
     },
   });
@@ -119,25 +120,21 @@ export function Factories() {
       <NewFactory />
       <section className="card">
         <h2 style={{ margin: "0 0 10px", fontSize: 15 }}>Add an existing factory</h2>
-        <form
-          className="row"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (path.trim()) add.mutate();
-          }}
-        >
-          <input
-            aria-label="Factory directory"
-            placeholder="/path/to/factory on ofrd's machine"
-            value={path}
-            onChange={(e) => setPath(e.target.value)}
+        {picking ? (
+          <FolderPicker
+            pickLabel={(l) => (l.factory ? "Add this factory" : "No factory.yaml here")}
+            canPick={(l) => l.factory && !add.isPending}
+            onPick={(l) => add.mutate(l.path)}
+            onCancel={() => setPicking(false)}
           />
-          <button type="submit" disabled={add.isPending || !path.trim()}>
-            Add
+        ) : (
+          <button type="button" className="secondary" onClick={() => setPicking(true)}>
+            Choose a folder…
           </button>
-        </form>
+        )}
         <p className="hint" style={{ marginBottom: 0 }}>
-          Add checks the factory first; if ofrd refuses it, the problems show here.
+          Browse folders on ofrd's machine; folders holding a factory.yaml are marked. Add checks the factory first; if
+          ofrd refuses it, the problems show here.
         </p>
         <ErrorText error={add.error} />
       </section>
@@ -146,15 +143,24 @@ export function Factories() {
   );
 }
 
-/** Name and directory: ofrd writes the starter factory (`ofr init`'s files) there and adds it. */
+/** The new factory's directory: a folder named after it inside `location`. */
+export function newFactoryDir(location: string, name: string): string {
+  return `${location.replace(/\/+$/, "")}/${name}`;
+}
+
+/** Name and location: ofrd writes the starter factory (`ofr init`'s files) into a new folder there and adds it. */
 function NewFactory() {
   const client = useClient();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [name, setName] = useState("");
-  const [dir, setDir] = useState("");
+  const [location, setLocation] = useState<string>();
+  const [picking, setPicking] = useState(false);
+  const home = useQuery({ queryKey: ["folders", ""], queryFn: () => client.folders(), enabled: location === undefined });
+  const where = location ?? home.data?.path;
+  const dir = where && name.trim() ? newFactoryDir(where, name.trim()) : undefined;
   const create = useMutation({
-    mutationFn: () => client.newFactory(dir.trim(), name.trim()),
+    mutationFn: () => client.newFactory(dir!, name.trim()),
     onSuccess: async (f) => {
       await qc.invalidateQueries({ queryKey: ["factories"] });
       navigate(`/factories/${q(f.name)}`);
@@ -167,26 +173,50 @@ function NewFactory() {
         className="stack"
         onSubmit={(e) => {
           e.preventDefault();
-          create.mutate();
+          if (dir) create.mutate();
         }}
       >
         <label>
           Name
           <input placeholder="support" value={name} onChange={(e) => setName(e.target.value)} />
         </label>
-        <label>
-          Directory on ofrd's machine
-          <input placeholder="/home/you/factories/support" value={dir} onChange={(e) => setDir(e.target.value)} />
-        </label>
+        <div className="stack" style={{ gap: "0.3rem" }}>
+          <span>Location on ofrd's machine</span>
+          {picking ? (
+            <FolderPicker
+              start={where}
+              pickLabel={() => "Create it here"}
+              onPick={(l) => {
+                setLocation(l.path);
+                setPicking(false);
+              }}
+              onCancel={() => setPicking(false)}
+            />
+          ) : (
+            <div className="row" style={{ alignItems: "center" }}>
+              <code style={{ flex: 1, overflowWrap: "anywhere" }}>{where ?? "…"}</code>
+              <button type="button" className="secondary" onClick={() => setPicking(true)}>
+                Choose…
+              </button>
+            </div>
+          )}
+          <ErrorText error={home.error} />
+        </div>
         <div>
-          <button type="submit" disabled={create.isPending || !name.trim() || !dir.trim()}>
+          <button type="submit" disabled={create.isPending || !dir || picking}>
             Create
           </button>
         </div>
       </form>
       <p className="hint" style={{ marginBottom: 0 }}>
-        ofrd writes the starter factory (a foreman, a worker, a runner and a small blueprint) into the directory, which
-        must be empty or not exist yet, and adds it.
+        {dir ? (
+          <>
+            ofrd creates <code>{dir}</code> with the starter factory
+          </>
+        ) : (
+          "ofrd creates a folder named after the factory, with the starter factory"
+        )}{" "}
+        (a foreman, a worker, a runner and a small blueprint), and adds it. The folder must be empty or not exist yet.
       </p>
       <ErrorText error={create.error} />
     </section>

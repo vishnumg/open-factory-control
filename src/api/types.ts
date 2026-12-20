@@ -295,6 +295,17 @@ export interface SecretStoreView {
   path: string;
 }
 
+/** `GET /v1/folders`: the folders of one directory on ofrd's machine. */
+export interface FolderListing {
+  /** Absolute. */
+  path: string;
+  /** The directory above; none at the root. */
+  parent?: string;
+  /** Whether a factory.yaml sits in this directory. */
+  factory: boolean;
+  folders: { name: string; path: string; factory: boolean }[];
+}
+
 /** `GET /v1/system`: how ofrd is reached from outside. */
 export interface SystemView {
   ingressListen?: string;
