@@ -11,6 +11,7 @@ import { QuestionCard } from "../components/AnswerForm";
 import { unitText, verdict } from "../evaluation";
 import { Markdown } from "../components/Markdown";
 import { ActivityItem, ToolStep, endedBy } from "../components/Transcript";
+import { agentOf, settle, subagents, working, type Subagent } from "../subagents";
 import {
   Ago,
   ErrorText,
@@ -137,6 +138,44 @@ function Worked({ items }: { items: Activity[] }) {
   );
 }
 
+const STATUS_TEXT: Record<Subagent["status"], string> = {
+  running: "Working",
+  completed: "Done",
+  failed: "Failed",
+  stopped: "Stopped",
+};
+const STATUS_CLASS: Record<Subagent["status"], string> = {
+  running: "state-inprogress",
+  completed: "state-succeeded",
+  failed: "state-failed",
+  stopped: "state-failed",
+};
+
+/** One subagent: what it is for, its state, and, opened, its own work. */
+export function SubagentCard({ agent, who }: { agent: Subagent; who: string }) {
+  const [open, setOpen] = useState(false);
+  const calls = agent.items.filter((a) => a.kind === "tool_call").length;
+  return (
+    <details className="subagent" onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
+      <summary>
+        <span className="kind">Subagent of {who}</span>
+        <b>{agent.description}</b>
+        <span className={`badge ${STATUS_CLASS[agent.status]}`}>{STATUS_TEXT[agent.status]}</span>
+        {calls > 0 && (
+          <span className="muted">
+            {calls} tool {calls === 1 ? "call" : "calls"}
+          </span>
+        )}
+        {agent.activity && <span className="detail">{agent.activity}</span>}
+      </summary>
+      {open && (
+        <div className="inner">{workRows(agent.items)}</div>
+      )}
+      {!open && agent.summary && <Markdown className="summary" text={agent.summary} />}
+    </details>
+  );
+}
+
 function Agent({ who, children }: { who: string; children: ReactNode }) {
   return (
     <div className="bubble-agent">
@@ -171,8 +210,21 @@ export function Conversation({ task, items }: { task: TaskView; items: Activity[
     if (work.length) out.push(<Worked key={`w${work[0].seq}`} items={work} />);
     work = [];
   };
+  // Each subagent shows once, as a card where it started; its own work is inside it.
+  const agents = new Map(settle(subagents(items), task.runs).map((s) => [s.id, s]));
+  const placed = new Set<string>();
   let lastText: string | undefined;
   for (const a of items) {
+    const sub = a.kind === "subagent" ? a.id : agentOf(a);
+    if (sub) {
+      const s = agents.get(sub);
+      if (s && !placed.has(sub)) {
+        placed.add(sub);
+        flushWork();
+        out.push(<SubagentCard key={`s${sub}`} agent={s} who={(a.run && workerOf.get(a.run)) || "agent"} />);
+      }
+      continue;
+    }
     if (a.kind === "message") lastText = a.text;
     else if (a.kind !== "result" && !WORK.has(a.kind)) lastText = undefined;
     if (WORK.has(a.kind)) {
@@ -303,7 +355,7 @@ export function Conversation({ task, items }: { task: TaskView; items: Activity[
         if (!a.is_error && a.text && a.text === lastText) {
           out.push(
             <div key={a.seq} className="meta-line">
-              {who} finished its turn
+              {who} finished {a.unprompted ? "a turn it took by itself, after background work ended" : "its turn"}
               {a.cost_usd !== undefined && ` · ${money(a.cost_usd)}`}
               {a.duration_ms !== undefined && ` · ${Math.round(a.duration_ms / 1000)}s`}
             </div>,
@@ -355,7 +407,7 @@ function StageStrip({ task, items }: { task: TaskView; items: Activity[] }) {
 }
 
 /** Your next message to the foreman: sent now on your turn, else queued for its next turn. */
-function Composer({ task }: { task: TaskView }) {
+function Composer({ task, busy }: { task: TaskView; busy: number }) {
   const client = useClient();
   const by = useAnswerer();
   const qc = useQueryClient();
@@ -402,7 +454,9 @@ function Composer({ task }: { task: TaskView }) {
           {asking
             ? "Answer the question above first."
             : reply
-              ? "Enter to send · Shift+Enter for a new line · keeps the whole conversation"
+              ? busy
+                ? `${busy} ${busy === 1 ? "subagent is" : "subagents are"} still working; the foreman writes again when ${busy === 1 ? "it finishes" : "they finish"}. You can write now.`
+                : "Enter to send · Shift+Enter for a new line · keeps the whole conversation"
               : "The foreman is working: your message waits for its turn to end."}
         </span>
         <button type="submit" disabled={asking || send.isPending || !text.trim()}>
@@ -449,6 +503,8 @@ export function Task() {
   const session = last("harness_started");
   const sandbox = last("sandbox_ready");
   const workspace = last("repo_checked_out");
+  const agents = settle(subagents(items), t.runs);
+  const busy = working(agents);
   const tokens = items.reduce(
     (n, a) => (a.kind === "result" ? [n[0] + (a.input_tokens ?? 0), n[1] + (a.output_tokens ?? 0)] : n),
     [0, 0],
@@ -468,7 +524,7 @@ export function Task() {
           <ErrorText error={streamError} />
           <Conversation task={t} items={shown} />
 
-          {!isFinal(t.state) && conversation && <Composer task={t} />}
+          {!isFinal(t.state) && conversation && <Composer task={t} busy={busy.length} />}
         </div>
 
         <aside className="task-side">
@@ -479,6 +535,11 @@ export function Task() {
                 <span className="badge state-blocked">{reply ? "Your turn" : "Waiting on you"}</span>
               ) : (
                 <StateBadge state={t.state} />
+              )}
+              {!isFinal(t.state) && busy.length > 0 && (
+                <span className="badge state-inprogress" style={{ marginLeft: 6 }}>
+                  {busy.length} {busy.length === 1 ? "subagent" : "subagents"} working
+                </span>
               )}
               {(t.stageDisplay || t.stage) && <span className="muted"> at {t.stageDisplay ?? t.stage}</span>}
             </p>
@@ -575,6 +636,21 @@ export function Task() {
               ))}
             </ul>
           </section>
+
+          {agents.length > 0 && (
+            <section className="panel">
+              <h2>Subagents</h2>
+              <ul className="runs">
+                {agents.map((s) => (
+                  <li key={s.id}>
+                    <span className={`badge ${STATUS_CLASS[s.status]}`}>{STATUS_TEXT[s.status]}</span> {s.description}
+                    {s.run && t.runs.length > 1 && <span className="muted"> · {t.runs.find((r) => r.id === s.run)?.worker}</span>}
+                    {s.activity && <div className="reason">{s.activity}</div>}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           <Scores task={t} />
 

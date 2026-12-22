@@ -92,6 +92,7 @@ import { integrationsFrom, sourceOf } from "./pages/Integrations";
 import { lastWeek, parsePayload } from "./pages/Automations";
 import { recentRejections, spentToday, waitingOnYou } from "./pages/Home";
 import { Conversation, stagesReached } from "./pages/Task";
+import { settle, subagents, working } from "./subagents";
 import type { DeliveryView, RunState, TaskView } from "./api/types";
 
 function task(id: string, state: RunState, extra: Partial<TaskView> = {}): TaskView {
@@ -251,6 +252,50 @@ describe("task conversation", () => {
     expect(screen.getByText("ls -la")).toBeTruthy();
     expect(screen.queryByText("Tool result")).toBeNull();
     expect(container.querySelectorAll("pre").length).toBe(0);
+  });
+
+  it("shows each subagent once, as a card holding its own work, apart from the foreman's", () => {
+    const base = { schema: 1, time: "2026-12-14T10:00:00Z", factory: "f", task: "t", run: "r1" };
+    const items = [
+      { ...base, seq: 1, kind: "tool_call", id: "A", name: "Agent", input: { description: "Port renderer" } },
+      { ...base, seq: 2, kind: "subagent", id: "A", status: "running", description: "Port renderer" },
+      { ...base, seq: 3, kind: "message", text: "Started the port in the background" },
+      { ...base, seq: 4, kind: "result", is_error: false, text: "Started the port in the background" },
+      { ...base, seq: 5, kind: "message", text: "Reading renderer.ts", agent: "A" },
+      { ...base, seq: 6, kind: "tool_call", id: "b", name: "Bash", input: { command: "npm test" }, agent: "A" },
+      { ...base, seq: 7, kind: "subagent", id: "A", status: "running", activity: "Running npm test" },
+      { ...base, seq: 8, kind: "subagent", id: "A", status: "completed", summary: "Opened PR 6" },
+      { ...base, seq: 9, kind: "message", text: "PR 6 is ready" },
+      { ...base, seq: 10, kind: "result", is_error: false, text: "PR 6 is ready", unprompted: true },
+    ] as Activity[];
+    const t = task("t", "BLOCKED", { runs: [{ id: "r1", task: "t", worker: "foreman", state: "BLOCKED", createdAt: "" }] });
+    const { container } = render(<Conversation task={t} items={items} />);
+    expect(container.querySelectorAll("details.subagent").length).toBe(1);
+    expect(screen.getByText("Port renderer")).toBeTruthy();
+    expect(screen.getByText("Done")).toBeTruthy();
+    expect(screen.getByText("Opened PR 6")).toBeTruthy();
+    // The subagent's own words stay in its card until it is opened.
+    expect(screen.queryByText("Reading renderer.ts")).toBeNull();
+    expect(screen.getByText("PR 6 is ready")).toBeTruthy();
+    expect(screen.getByText(/took by itself, after background work ended/)).toBeTruthy();
+  });
+
+  it("tracks subagents' state, and stops those of a run that ended", () => {
+    const base = { schema: 1, time: "2026-12-14T10:00:00Z", factory: "f", task: "t", run: "r1" };
+    const items = [
+      { ...base, seq: 1, kind: "tool_call", id: "A", name: "Agent", input: { description: "Bench" } },
+      { ...base, seq: 2, kind: "message", text: "on it", agent: "A" },
+      { ...base, seq: 3, kind: "subagent", id: "B", status: "running", description: "Docs" },
+      { ...base, seq: 4, kind: "subagent", id: "B", status: "running", activity: "Writing" },
+    ] as Activity[];
+    const got = subagents(items);
+    expect(got.map((s) => [s.id, s.description, s.status, s.activity, s.items.length])).toEqual([
+      ["A", "Bench", "running", undefined, 1],
+      ["B", "Docs", "running", "Writing", 0],
+    ]);
+    expect(working(got).length).toBe(2);
+    const settled = settle(got, [{ id: "r1", task: "t", worker: "foreman", state: "SUCCEEDED", createdAt: "" }]);
+    expect(working(settled)).toEqual([]);
   });
 
   it("counts an automation's last 7 days of tasks", () => {

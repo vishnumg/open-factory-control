@@ -188,9 +188,19 @@ export type ActivityKind =
   | { kind: "notice"; message: string }
   | { kind: "egress_blocked"; host: string }
   | { kind: "harness_started"; harness: string; model?: string; session?: string }
-  | { kind: "message"; text: string }
-  | { kind: "tool_call"; id: string; name: string; input: unknown }
-  | { kind: "tool_result"; id: string; output: string; is_error?: boolean }
+  /** `agent`: the subagent that wrote it, when not the run's own agent. */
+  | { kind: "message"; text: string; agent?: string }
+  | { kind: "tool_call"; id: string; name: string; input: unknown; agent?: string }
+  | { kind: "tool_result"; id: string; output: string; is_error?: boolean; agent?: string }
+  /** A subagent the run's agent started changed state; it may work on after the agent's turn. */
+  | {
+      kind: "subagent";
+      id: string;
+      status: "running" | "completed" | "failed" | "stopped";
+      description?: string;
+      activity?: string;
+      summary?: string;
+    }
   | { kind: "stage_started"; stage: string; worker: string; execution: string; inputs?: string }
   | { kind: "stage_finished"; stage: string; to: string; outputs?: string }
   | {
@@ -216,6 +226,8 @@ export type ActivityKind =
       output_tokens?: number;
       turns?: number;
       duration_ms?: number;
+      /** The agent took this turn by itself, such as when a background subagent finished. */
+      unprompted?: boolean;
     }
   | {
       kind: "score_recorded";
